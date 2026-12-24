@@ -1,0 +1,203 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "snowman-v/moon-rclink"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn apply_deadband(Double, Double) -> Double
+
+pub fn calc_ibus_checksum(Bytes, start? : Int32, end? : Int32) -> Int32
+
+pub fn channel_to_us(Protocol, Int32, deadband? : Double) -> Int32
+
+pub fn channels_to_us(RcFrame, deadband? : Double) -> Array[Int32]
+
+pub fn clamp_float(Double, Double, Double) -> Double
+
+pub fn clamp_int(Int32, Int32, Int32) -> Int32
+
+pub fn crc8(Bytes) -> Int32
+
+pub fn crc8_dvb_s2(Bytes, start? : Int32, end? : Int32) -> Int32
+
+pub let crsf_address_fc : Int32
+
+pub let crsf_address_handset : Int32
+
+pub let crsf_address_rx : Int32
+
+pub let crsf_address_tx : Int32
+
+pub let crsf_frametype_link_stats : Int32
+
+pub let crsf_frametype_rc_channels : Int32
+
+pub let crsf_link_stats_payload_len : Int32
+
+pub let crsf_max_len : Int32
+
+pub let crsf_min_len : Int32
+
+pub let crsf_rc_channels_payload_len : Int32
+
+pub fn decode(Protocol, Bytes) -> Result[RcFrame, DecodeError]
+
+pub fn decode_crsf(Bytes) -> Result[RcFrame, DecodeError]
+
+pub fn decode_crsf_link_stats(Bytes) -> Result[LinkStats, DecodeError]
+
+pub fn decode_ibus(Bytes) -> Result[RcFrame, DecodeError]
+
+pub fn decode_sbus(Bytes) -> Result[RcFrame, DecodeError]
+
+pub fn encode(RcFrame) -> Result[Bytes, DecodeError]
+
+pub fn encode_crsf(RcFrame, addr? : Int32) -> Result[Bytes, DecodeError]
+
+pub fn encode_crsf_channels(Array[Int32], addr? : Int32) -> Result[Bytes, DecodeError]
+
+pub fn encode_crsf_link_stats(LinkStats, addr? : Int32) -> Result[Bytes, DecodeError]
+
+pub fn encode_ibus(RcFrame) -> Result[Bytes, DecodeError]
+
+pub fn encode_ibus_channels(Array[Int32]) -> Result[Bytes, DecodeError]
+
+pub fn encode_sbus(RcFrame) -> Result[Bytes, DecodeError]
+
+pub fn encode_sbus_channels(Array[Int32], ch17? : Bool, ch18? : Bool, frame_lost? : Bool, failsafe? : Bool) -> Result[Bytes, DecodeError]
+
+pub fn hex_byte(Int32) -> String
+
+pub fn hex_u16(Int32) -> String
+
+pub let ibus_channel_count : Int32
+
+pub fn ibus_checksum(Bytes) -> Int32
+
+pub let ibus_frame_len : Int32
+
+pub let ibus_header_cmd : Int32
+
+pub let ibus_header_len : Int32
+
+pub fn is_valid_crsf_address(Int32) -> Bool
+
+pub fn new_stream_parser(Protocol) -> StreamParser
+
+pub fn normalize_11bit(Int32, deadband? : Double) -> Double
+
+pub fn normalize_channel(Protocol, Int32, deadband? : Double) -> Double
+
+pub fn normalize_channels(RcFrame, deadband? : Double) -> Array[Double]
+
+pub fn normalize_range(Int32, Int32, Int32, deadband? : Double) -> Double
+
+pub let raw_11bit_max : Int32
+
+pub let raw_11bit_min : Int32
+
+pub fn raw_to_us_range(Int32, Int32, Int32, us_min? : Int32, us_max? : Int32, deadband? : Double) -> Int32
+
+pub let sbus_channel_count : Int32
+
+pub let sbus_crsf_max : Int32
+
+pub let sbus_crsf_min : Int32
+
+pub let sbus_footer : Int32
+
+pub let sbus_frame_len : Int32
+
+pub let sbus_header : Int32
+
+pub let us_max_default : Int32
+
+pub let us_min_default : Int32
+
+pub fn version() -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum DecodeError {
+  InvalidHeader(expected~ : Bytes, actual~ : Bytes)
+  InvalidLength(expected~ : Int32, actual~ : Int32)
+  InvalidChecksum(expected~ : Int32, actual~ : Int32)
+  InvalidFooter(expected~ : Int32, actual~ : Int32)
+  Truncated(expected~ : Int32, actual~ : Int32)
+  UnsupportedFrameType(frame_type~ : Int32)
+  InvalidValue(field~ : String, value~ : Int32)
+}
+pub fn DecodeError::format(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LinkStats {
+  uplink_rssi_ant1 : Int32
+  uplink_rssi_ant2 : Int32
+  uplink_link_quality : Int32
+  uplink_snr : Int32
+  active_antenna : Int32
+  rf_mode : Int32
+  uplink_tx_power : Int32
+  downlink_rssi : Int32
+  downlink_link_quality : Int32
+  downlink_snr : Int32
+}
+pub fn LinkStats::downlink_rssi_dbm(Self) -> Int32
+pub fn LinkStats::tx_power_mw(Self) -> Int32
+pub fn LinkStats::uplink_rssi1_dbm(Self) -> Int32
+pub fn LinkStats::uplink_rssi2_dbm(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Protocol {
+  Sbus
+  Crsf
+  Ibus
+}
+pub fn Protocol::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RcFrame {
+  protocol : Protocol
+  channels : Array[Int32]
+  ch17 : Bool
+  ch18 : Bool
+  frame_lost : Bool
+  failsafe : Bool
+  link_stats : LinkStats?
+}
+pub fn RcFrame::channel_count(Self) -> Int32
+pub fn RcFrame::has_alert(Self) -> Bool
+pub fn RcFrame::new(Protocol, Array[Int32], ch17? : Bool, ch18? : Bool, frame_lost? : Bool, failsafe? : Bool, link_stats? : LinkStats?) -> Self
+
+pub struct StreamParser {
+  protocol : Protocol
+  mut buffer : Array[Byte]
+  mut valid_frames : Int32
+  mut crc_errors : Int32
+  mut framing_errors : Int32
+  mut discarded_bytes : Int32
+  mut total_bytes : Int32
+}
+pub fn StreamParser::feed(Self, Bytes) -> Array[RcFrame]
+pub fn StreamParser::new(Protocol) -> Self
+pub fn StreamParser::pending_bytes(Self) -> Int32
+pub fn StreamParser::reset(Self) -> Unit
+pub fn StreamParser::stats(Self) -> StreamStats
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StreamStats {
+  valid_frames : Int32
+  crc_errors : Int32
+  framing_errors : Int32
+  discarded_bytes : Int32
+  total_bytes : Int32
+}
+pub fn StreamStats::zero() -> Self
+
+// Type aliases
+
+// Traits
