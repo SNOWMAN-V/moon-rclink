@@ -1,0 +1,5 @@
+import {
+  "snowman-v/moon-rclink" @lib,
+}
+
+pkgtype(kind: "executable")

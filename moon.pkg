@@ -1,0 +1,3 @@
+import {
+  "snowman-v/moon-rclink" @moon_rclink,
+} for "test"
