@@ -187,9 +187,10 @@ fn scan_crsf(
       continue
     }
     // Step 2: the boundary is now verified by a complete, CRC-correct packet.
-    // Never search inside its payload again: that could surface phantom frames
-    // smuggled inside an unsupported (or malformed) outer packet.
-    match decode_crsf(candidate) {
+    // Parse the payload directly without recomputing CRC, and never search
+    // inside its payload again (that could surface phantom frames smuggled
+    // inside an unsupported or malformed outer packet).
+    match decode_crsf_payload(candidate, field_len) {
       Ok(frame) => {
         frames.push(frame)
         self.valid_frames = self.valid_frames + 1

@@ -225,6 +225,48 @@ pub fn encode_crsf(
 }
 
 ///|
+/// Parse the type and payload bytes of a CRSF frame whose address, length, and
+/// CRC8 DVB-S2 have already been verified. Shared by `decode_crsf` and
+/// `StreamParser` so complete packets compute CRC only once.
+fn decode_crsf_payload(
+  bytes : Bytes,
+  field_len : Int32,
+) -> Result[RcFrame, DecodeError] {
+  let frame_type = bytes[2].to_int()
+  let payload_len = field_len - 2
+  if frame_type == crsf_frametype_rc_channels {
+    if payload_len < crsf_rc_channels_payload_len {
+      return Err(
+        InvalidLength(expected=crsf_rc_channels_payload_len, actual=payload_len),
+      )
+    }
+    let channels = unpack_16ch_11bit(bytes, 3)
+    Ok(RcFrame::new(Crsf, channels))
+  } else if frame_type == crsf_frametype_link_stats {
+    if payload_len < crsf_link_stats_payload_len {
+      return Err(
+        InvalidLength(expected=crsf_link_stats_payload_len, actual=payload_len),
+      )
+    }
+    let stats : LinkStats = {
+      uplink_rssi_ant1: bytes[3].to_int(),
+      uplink_rssi_ant2: bytes[4].to_int(),
+      uplink_link_quality: bytes[5].to_int(),
+      uplink_snr: byte_to_i8(bytes[6].to_int()),
+      active_antenna: bytes[7].to_int(),
+      rf_mode: bytes[8].to_int(),
+      uplink_tx_power: bytes[9].to_int(),
+      downlink_rssi: bytes[10].to_int(),
+      downlink_link_quality: bytes[11].to_int(),
+      downlink_snr: byte_to_i8(bytes[12].to_int()),
+    }
+    Ok(RcFrame::new(Crsf, [], link_stats=Some(stats)))
+  } else {
+    Err(UnsupportedFrameType(frame_type~))
+  }
+}
+
+///|
 /// Decode a single CRSF frame (`0x16` RC Channels Packed or `0x14` Link
 /// Statistics) with CRC8 DVB-S2 verification.
 ///
@@ -262,38 +304,7 @@ pub fn decode_crsf(bytes : Bytes) -> Result[RcFrame, DecodeError] {
   if expected_crc != actual_crc {
     return Err(InvalidChecksum(expected=expected_crc, actual=actual_crc))
   }
-  let frame_type = bytes[2].to_int()
-  let payload_len = field_len - 2
-  if frame_type == crsf_frametype_rc_channels {
-    if payload_len < crsf_rc_channels_payload_len {
-      return Err(
-        InvalidLength(expected=crsf_rc_channels_payload_len, actual=payload_len),
-      )
-    }
-    let channels = unpack_16ch_11bit(bytes, 3)
-    Ok(RcFrame::new(Crsf, channels))
-  } else if frame_type == crsf_frametype_link_stats {
-    if payload_len < crsf_link_stats_payload_len {
-      return Err(
-        InvalidLength(expected=crsf_link_stats_payload_len, actual=payload_len),
-      )
-    }
-    let stats : LinkStats = {
-      uplink_rssi_ant1: bytes[3].to_int(),
-      uplink_rssi_ant2: bytes[4].to_int(),
-      uplink_link_quality: bytes[5].to_int(),
-      uplink_snr: byte_to_i8(bytes[6].to_int()),
-      active_antenna: bytes[7].to_int(),
-      rf_mode: bytes[8].to_int(),
-      uplink_tx_power: bytes[9].to_int(),
-      downlink_rssi: bytes[10].to_int(),
-      downlink_link_quality: bytes[11].to_int(),
-      downlink_snr: byte_to_i8(bytes[12].to_int()),
-    }
-    Ok(RcFrame::new(Crsf, [], link_stats=Some(stats)))
-  } else {
-    Err(UnsupportedFrameType(frame_type~))
-  }
+  decode_crsf_payload(bytes, field_len)
 }
 
 ///|
