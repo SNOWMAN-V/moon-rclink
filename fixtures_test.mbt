@@ -569,3 +569,264 @@ test "matrix: CRSF length sweep 0..255 before R bounds buffer and recovers R" {
     assert_eq(parser.pending_bytes(), 0)
   }
 }
+
+///|
+test "P1-1: damaged or truncated outer CRSF frame U documents resync boundary" {
+  let u = vec_u()
+  assert_eq(u.length(), 30)
+
+  // Case 1: complete CRC-valid U emits 0 frames and discards all 30 bytes.
+  let p_full = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  assert_eq(p_full.feed(u).length(), 0)
+  assert_eq(p_full.stats().discarded_bytes, 30)
+  assert_eq(p_full.stats().crc_errors, 0)
+  assert_eq(p_full.stats().framing_errors, 0)
+
+  // Case 2: truncated U (29 bytes) waits on feed(), then finish() resyncs into inner R.
+  let p_trunc = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  assert_eq(p_trunc.feed(cut(u, 0, 29)).length(), 0)
+  let recovered_trunc = p_trunc.finish()
+  assert_eq(recovered_trunc.length(), 1)
+  assert_eq(recovered_trunc[0].channels, expected_br_channels())
+  assert_eq(p_trunc.stats().discarded_bytes, 3)
+
+  // Case 3: bad-CRC U (last byte changed 0x99 -> 0x00) records 1 CRC error and
+  // byte-by-byte resync surfaces the valid inner R.
+  let u_bad = with_byte(u, 29, 0x00)
+  let p_bad = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  let recovered_bad = p_bad.feed(u_bad)
+  assert_eq(recovered_bad.length(), 1)
+  assert_eq(recovered_bad[0].channels, expected_br_channels())
+  assert_eq(p_bad.stats().crc_errors, 1)
+}
+
+///|
+test "P1-2: encode_strict rejects conflicting, empty, and cross-protocol fields" {
+  let ch = expected_br_channels()
+  let stats = expected_s_stats()
+
+  // Valid pure channels (R) and pure link stats (S) produce exact bytes.
+  let pure_rc = @moon_rclink.RcFrame::new(@moon_rclink.Crsf, ch)
+  assert_eq(@moon_rclink.encode_strict(pure_rc), Ok(vec_r()))
+  let pure_ls = @moon_rclink.RcFrame::new(
+    @moon_rclink.Crsf,
+    [],
+    link_stats=Some(stats),
+  )
+  assert_eq(@moon_rclink.encode_strict(pure_ls), Ok(vec_s()))
+
+  // Conflicting channels + link_stats + failsafe: legacy encode keeps channels
+  // and drops link_stats/flags; strict encoder rejects it.
+  let mixed = @moon_rclink.RcFrame::new(
+    @moon_rclink.Crsf,
+    ch,
+    failsafe=true,
+    link_stats=Some(stats),
+  )
+  let legacy_decoded = @moon_rclink.decode_crsf(
+    @moon_rclink.encode(mixed).unwrap(),
+  ).unwrap()
+  assert_eq(legacy_decoded.channels, ch)
+  assert_eq(legacy_decoded.link_stats, None)
+  assert_false(legacy_decoded.failsafe)
+  match @moon_rclink.encode_strict(mixed) {
+    Err(@moon_rclink.InvalidValue(field="crsf.flags", value=1)) => ()
+    other =>
+      fail(
+        "expected crsf.flags error, got \{describe(other.map(fn(_) { pure_rc }))}",
+      )
+  }
+
+  let both = @moon_rclink.RcFrame::new(
+    @moon_rclink.Crsf,
+    ch,
+    link_stats=Some(stats),
+  )
+  assert_eq(
+    @moon_rclink.encode_crsf_strict(both),
+    Err(@moon_rclink.InvalidValue(field="crsf.conflicting_fields", value=16)),
+  )
+
+  let empty = @moon_rclink.RcFrame::new(@moon_rclink.Crsf, [])
+  assert_eq(
+    @moon_rclink.encode_crsf_strict(empty),
+    Err(@moon_rclink.InvalidLength(expected=16, actual=0)),
+  )
+
+  // SBUS carrying link_stats and iBUS carrying flags / link_stats are rejected.
+  let sbus_bad = @moon_rclink.RcFrame::new(
+    @moon_rclink.Sbus,
+    ch,
+    link_stats=Some(stats),
+  )
+  assert_eq(
+    @moon_rclink.encode_strict(sbus_bad),
+    Err(@moon_rclink.InvalidValue(field="sbus.link_stats", value=1)),
+  )
+  assert_eq(
+    @moon_rclink.encode_strict(@moon_rclink.decode_sbus(vec_b()).unwrap()),
+    Ok(vec_b()),
+  )
+
+  let ibus_ch = @moon_rclink.decode_ibus(vec_i()).unwrap().channels
+  assert_eq(
+    @moon_rclink.encode_strict(
+      @moon_rclink.RcFrame::new(@moon_rclink.Ibus, ibus_ch),
+    ),
+    Ok(vec_i()),
+  )
+  assert_eq(
+    @moon_rclink.encode_strict(
+      @moon_rclink.RcFrame::new(@moon_rclink.Ibus, ibus_ch, ch17=true),
+    ),
+    Err(@moon_rclink.InvalidValue(field="ibus.flags", value=1)),
+  )
+  assert_eq(
+    @moon_rclink.encode_strict(
+      @moon_rclink.RcFrame::new(
+        @moon_rclink.Ibus,
+        ibus_ch,
+        link_stats=Some(stats),
+      ),
+    ),
+    Err(@moon_rclink.InvalidValue(field="ibus.link_stats", value=1)),
+  )
+}
+
+///|
+test "P1-4: CRSF errors distinguish length range and accepted address set" {
+  match @moon_rclink.decode_crsf(hex("C8 01 16 00")) {
+    Err(e) => {
+      assert_eq(e, @moon_rclink.InvalidLengthRange(min=2, max=62, actual=1))
+      assert_eq(e.format(), "invalid length: expected 2..62, got 1")
+    }
+    other =>
+      fail("expected InvalidLengthRange(2, 62, 1), got \{describe(other)}")
+  }
+  match @moon_rclink.decode_crsf(hex("C8 3F 16 00")) {
+    Err(e) => {
+      assert_eq(e, @moon_rclink.InvalidLengthRange(min=2, max=62, actual=63))
+      assert_eq(e.format(), "invalid length: expected 2..62, got 63")
+    }
+    other =>
+      fail("expected InvalidLengthRange(2, 62, 63), got \{describe(other)}")
+  }
+  match @moon_rclink.decode_crsf(hex("99 02 16 00")) {
+    Err(e) => {
+      assert_eq(
+        e,
+        @moon_rclink.InvalidHeaderSet(
+          expected=hex("00 C8 EA EC EE"),
+          actual=hex("99"),
+        ),
+      )
+      assert_eq(
+        e.format(),
+        "invalid header: expected one of [0x00 0xC8 0xEA 0xEC 0xEE], got [0x99]",
+      )
+    }
+    other => fail("expected InvalidHeaderSet, got \{describe(other)}")
+  }
+}
+
+///|
+test "coverage: LinkStats helpers, error formatting, and facade version" {
+  assert_eq(@moon_rclink.version(), "0.1.0")
+  assert_eq(@moon_rclink.clamp_int(-5, 0, 10), 0)
+  assert_eq(@moon_rclink.clamp_int(25, 0, 10), 10)
+  assert_eq(@moon_rclink.clamp_int(4, 0, 10), 4)
+  assert_eq(@moon_rclink.normalize_range(100, 100, 100), 0.0)
+  assert_true((@moon_rclink.apply_deadband(-0.55, 0.1) + 0.5).abs() < 0.0001)
+
+  let expected_mw : Array[Int32] = [0, 10, 25, 100, 500, 1000, 2000, 250, 50, 0]
+  for code = 0; code <= 9; code = code + 1 {
+    let s : @moon_rclink.LinkStats = {
+      ..expected_s_stats(),
+      uplink_tx_power: code,
+    }
+    assert_eq(s.tx_power_mw(), expected_mw[code])
+  }
+  assert_eq(expected_s_stats().uplink_rssi1_dbm(), -68)
+  assert_eq(expected_s_stats().uplink_rssi2_dbm(), -72)
+  assert_eq(expected_s_stats().downlink_rssi_dbm(), -74)
+
+  // Format every DecodeError variant including 8-bit and 16-bit checksums.
+  assert_eq(
+    @moon_rclink.InvalidHeader(expected=hex("0F"), actual=hex("AA")).format(),
+    "invalid header: expected [0x0F], got [0xAA]",
+  )
+  assert_eq(
+    @moon_rclink.InvalidLength(expected=25, actual=24).format(),
+    "invalid length: expected 25, got 24",
+  )
+  assert_eq(
+    @moon_rclink.InvalidChecksum(expected=0x2E, actual=0x49).format(),
+    "invalid checksum: expected 0x2E, got 0x49",
+  )
+  assert_eq(
+    @moon_rclink.InvalidChecksum(expected=0xF3DA, actual=0x0001).format(),
+    "invalid checksum: expected 0xF3DA, got 0x0001",
+  )
+  assert_eq(
+    @moon_rclink.InvalidFooter(expected=0x00, actual=0xFF).format(),
+    "invalid footer: expected 0x00, got 0xFF",
+  )
+  assert_eq(
+    @moon_rclink.Truncated(expected=25, actual=10).format(),
+    "truncated frame: expected 25 bytes, got 10",
+  )
+  assert_eq(
+    @moon_rclink.UnsupportedFrameType(frame_type=0x7F).format(),
+    "unsupported CRSF frame type: 0x7F",
+  )
+  assert_eq(
+    @moon_rclink.InvalidValue(field="uplink_snr", value=128).format(),
+    "invalid value for uplink_snr: 128",
+  )
+  assert_eq(@moon_rclink.decode_sbus(vec_b()).unwrap().channel_count(), 16)
+}
+
+///|
+test "coverage: CRSF LinkStats rejects out-of-range fields and wrong frame type" {
+  let base = expected_s_stats()
+  let bad_cases : Array[(@moon_rclink.LinkStats, String, Int32)] = [
+    ({ ..base, uplink_rssi_ant1: 256, }, "uplink_rssi_ant1", 256),
+    ({ ..base, uplink_rssi_ant2: -1, }, "uplink_rssi_ant2", -1),
+    ({ ..base, uplink_link_quality: 300, }, "uplink_link_quality", 300),
+    ({ ..base, uplink_snr: -129, }, "uplink_snr", -129),
+    ({ ..base, active_antenna: 256, }, "active_antenna", 256),
+    ({ ..base, rf_mode: -2, }, "rf_mode", -2),
+    ({ ..base, uplink_tx_power: 256, }, "uplink_tx_power", 256),
+    ({ ..base, downlink_rssi: -1, }, "downlink_rssi", -1),
+    ({ ..base, downlink_link_quality: 999, }, "downlink_link_quality", 999),
+    ({ ..base, downlink_snr: 128, }, "downlink_snr", 128),
+  ]
+  for case in bad_cases {
+    let (stats, field, value) = case
+    assert_eq(
+      @moon_rclink.encode_crsf_link_stats(stats),
+      Err(@moon_rclink.InvalidValue(field~, value~)),
+    )
+  }
+  assert_eq(
+    @moon_rclink.decode_crsf_link_stats(vec_r()),
+    Err(@moon_rclink.UnsupportedFrameType(frame_type=0x16)),
+  )
+  // Valid CRSF 0x14 frame whose declared payload is shorter than 10 bytes.
+  let short_ls_body = hex("14 01 02 03")
+  let short_ls_crc = @moon_rclink.crc8_dvb_s2(short_ls_body)
+  let short_ls = cat([
+    hex("C8 05"),
+    short_ls_body,
+    Bytes::from_array([short_ls_crc.to_byte()]),
+  ])
+  assert_eq(
+    @moon_rclink.decode_crsf(short_ls),
+    Err(@moon_rclink.InvalidLength(expected=10, actual=3)),
+  )
+  // In the stream, a CRC-valid but too-short known frame counts 1 framing error and skips whole.
+  let p = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  assert_eq(p.feed(short_ls).length(), 0)
+  assert_eq(p.stats().framing_errors, 1)
+  assert_eq(p.stats().discarded_bytes, short_ls.length())
+}
