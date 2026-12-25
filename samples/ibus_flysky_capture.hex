@@ -1,0 +1,19 @@
+# FlySky iBUS serial replay sample (real captures + noise + bad checksum)
+#
+# Frame 1: Real FlySky FS-i6 14ch capture (checksum=0xF354)
+#   Source: laneboysrc/rc-light-controller@106e9829 doc/ibus-protocol.md (basejunction.wordpress.com)
+# Packet 2: Corrupted iBUS frame (1 bit flipped -> checksum mismatch, resync)
+# Frame 3: Public IBusBM capture (checksum=0xF3DA)
+#   Source: bmellink/IBusBM@a6b1455b src/IBusBM.cpp
+
+# Leading serial noise with false 0x20 byte
+99 20 77
+
+# Frame 1: FlySky FS-i6 14ch (32 bytes, checksum 0xF354)
+20 40 DC 05 DB 05 EF 03 DD 05 D0 07 D0 07 DC 05 DC 05 DC 05 DC 05 DC 05 DC 05 DC 05 DC 05 54 F3
+
+# Packet 2: Corrupted checksum frame (32 bytes, checksum flipped 0xF354 -> 0xF355)
+20 40 DC 05 DB 05 EF 03 DD 05 D0 07 D0 07 DC 05 DC 05 DC 05 DC 05 DC 05 DC 05 DC 05 DC 05 55 F3
+
+# Frame 3: IBusBM capture (32 bytes, checksum 0xF3DA)
+20 40 DB 05 DC 05 54 05 DC 05 E8 03 D0 07 D2 05 E8 03 DC 05 DC 05 DC 05 DC 05 DC 05 DC 05 DA F3

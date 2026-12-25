@@ -1,5 +1,19 @@
 import {
   "snowman-v/moon-rclink" @lib,
+  "moonbitlang/core/env",
+}
+
+#cfg(target="wasm")
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
 }
 
 pkgtype(kind: "executable")
+
+options(
+  targets: {
+    "entry_async.mbt": [ "wasm" ],
+    "entry_sync.mbt": [ "native", "js", "wasm-gc" ],
+  },
+)

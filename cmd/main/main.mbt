@@ -282,7 +282,7 @@ fn demo_stream_resync() -> Unit {
 }
 
 ///|
-fn main {
+fn run_demo() -> Unit {
   println(
     "moon-rclink v\{@lib.version()} - Pure MoonBit RC Link Protocol Codec & Stream Parser",
   )

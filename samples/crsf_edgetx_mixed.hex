@@ -1,0 +1,28 @@
+# CRSF mixed serial replay sample (real EdgeTX capture + uf-crsf LinkStats + noise + unknown packet + bad CRC)
+#
+# Frame 1: Real EdgeTX RC frame (PR #112, payload contains 0x80 0x0F, CRC=0xA7)
+#   Source: jettify/uf-crsf@9cc0c833 tests/raw_stream_test.rs
+# Frame 2: Published uf-crsf 0x14 Link Statistics frame (CRC=0xFC)
+#   Source: jettify/uf-crsf@9cc0c833 README.md
+# Packet 3: Synthetic CRC-valid unknown type 0x7F wrapping channel frame R (vector U)
+#   (skipped whole by StreamParser, 0 phantom frames, 0 CRC/framing errors)
+# Packet 4: Corrupted 0x16 frame (1 bit flipped in payload -> 1 CRC error, byte resync)
+# Frame 5: Real EdgeTX RC frame again (recovered cleanly after bad CRC)
+
+# Leading bus garbage
+DE AD BE EF
+
+# Frame 1: EdgeTX PR #112 0x16 RC Channels (26 bytes)
+C8 18 16 E0 6B 1E 83 C0 D7 8A 56 B4 A2 15 AD 68 45 2B 5A D1 8A 56 80 0F 7C A7
+
+# Frame 2: uf-crsf 0x14 Link Statistics (14 bytes)
+C8 0C 14 10 13 63 97 01 02 03 08 58 94 FC
+
+# Packet 3: Vector U — CRC-valid unsupported type 0x7F (30 bytes, skipped whole)
+C8 1C 7F C8 18 16 AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 85 99
+
+# Packet 4: EdgeTX frame with corrupted CRC (last byte 0xA7 -> 0x00)
+C8 18 16 E0 6B 1E 83 C0 D7 8A 56 B4 A2 15 AD 68 45 2B 5A D1 8A 56 80 0F 7C 00
+
+# Frame 5: Valid uf-crsf 0x16 RC Channels (26 bytes, CRC=0x42)
+C8 18 16 03 1F 58 C0 07 16 B0 80 05 2C 60 01 0B F8 C0 07 00 00 00 00 00 FC 42

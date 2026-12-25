@@ -1,0 +1,20 @@
+# SBUS serial replay sample (real captures + injected noise & SBUS2 footer)
+#
+# Frame 1: Real FrSky TFR8SB receiver capture (FASST-MULTI mode, classic 0x00 footer)
+#   Source: laneboysrc/rc-light-controller@106e9829 doc/sbus-protocol.md
+# Frame 2: Real Futaba R7008SB FASSTest 14ch frame with SBUS2 footer 0x04
+#   (expected to be rejected by classic SBUS decoder -> resync)
+# Frame 3: Public RCGroups failsafe capture (flags=0x0C: frame_lost + failsafe)
+#   Source: laneboysrc/rc-light-controller@106e9829 doc/sbus-protocol.md
+
+# Leading serial noise (includes false 0x0F header byte)
+AA 0F 55 FF
+
+# Frame 1: FrSky TFR8SB (25 bytes, classic footer 0x00)
+0F 04 1C A1 43 0B 48 40 04 7A 10 2C 00 04 20 58 C0 13 07 38 00 10 80 00 00
+
+# Frame 2: Futaba R7008SB SBUS2 footer 0x04 (rejected under classic SBUS)
+0F 04 1C A1 43 09 48 40 04 7A 10 2C 00 04 20 58 C0 13 07 38 00 10 80 00 04
+
+# Frame 3: RCGroups failsafe frame (25 bytes, flags=0x0C, footer 0x00)
+0F 5C 91 26 37 7F A4 6A AB 00 10 80 00 04 20 00 01 08 70 00 02 10 80 0C 00

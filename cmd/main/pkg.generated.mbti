@@ -6,6 +6,9 @@ package "snowman-v/moon-rclink/cmd/main"
 // Errors
 
 // Types and methods
+type CliCommand
+
+type CliOutcome
 
 // Type aliases
 
