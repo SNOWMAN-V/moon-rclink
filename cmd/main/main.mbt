@@ -102,7 +102,7 @@ fn demo_sbus_and_failsafe() -> Unit {
     Ok(frame) =>
       if frame.has_alert() {
         println(
-          "  [ALERT] SBUS receiver reported frame_lost=\{frame.frame_lost}, failsafe=\{frame.failsafe} -> trigger RTL/hold!",
+          "  [ALERT] SBUS receiver flags set: frame_lost=\{frame.frame_lost}, failsafe=\{frame.failsafe} (library only reports flags; timeout/RTL policy belongs to the app)",
         )
       }
     Err(e) => println("  Decode error: \{e.format()}")
