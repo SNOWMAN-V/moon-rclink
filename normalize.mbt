@@ -88,8 +88,10 @@ pub fn normalize_range(
   if raw_max <= raw_min {
     return 0.0
   }
-  let span = (raw_max - raw_min).to_double()
-  let ratio = (raw - raw_min).to_double() / span
+  // Convert before subtracting: Int32 subtraction can overflow for extreme
+  // inputs (e.g. raw = -2147483648 would otherwise wrap to a positive value).
+  let span = raw_max.to_double() - raw_min.to_double()
+  let ratio = (raw.to_double() - raw_min.to_double()) / span
   let normalized = clamp_float(ratio * 2.0 - 1.0, -1.0, 1.0)
   apply_deadband(normalized, deadband)
 }

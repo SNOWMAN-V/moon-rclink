@@ -62,11 +62,19 @@ pub fn is_valid_crsf_address(addr : Int32) -> Bool {
 ///|
 /// Compute CRC8 DVB-S2 (polynomial `0xD5`, init `0x00`, no reflection,
 /// no final XOR) over `data[start..end]`.
+///
+/// Returns `-1` (outside the valid `0..255` result range) when the range is
+/// invalid: `start < 0`, `start > end`, or `end > data.length()`. Callers must
+/// check for `-1` before converting the result to a `Byte`. An empty range
+/// (`start == end`) is valid and yields `0`.
 pub fn crc8_dvb_s2(
   data : Bytes,
   start~ : Int32 = 0,
   end~ : Int32 = data.length(),
 ) -> Int32 {
+  if start < 0 || start > end || end > data.length() {
+    return -1
+  }
   let mut crc = 0
   for i = start; i < end; i = i + 1 {
     crc = crc ^ data[i].to_int()

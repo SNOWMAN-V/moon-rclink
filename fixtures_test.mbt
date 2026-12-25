@@ -392,3 +392,33 @@ test "P0-2: empty feed never triggers finish and reset still clears stats" {
   parser.reset()
   assert_eq(parser.stats(), @moon_rclink.StreamStats::zero())
 }
+
+///|
+test "P0-4: checksum helpers return -1 for invalid ranges instead of trapping" {
+  let one = hex("5A")
+  for range in [(-1, 1), (0, 2), (1, 0)] {
+    let (s, e) = range
+    assert_eq(@moon_rclink.crc8_dvb_s2(one, start=s, end=e), -1)
+    assert_eq(@moon_rclink.calc_ibus_checksum(one, start=s, end=e), -1)
+  }
+  // A legal empty range is not an error.
+  assert_eq(@moon_rclink.crc8_dvb_s2(one, start=1, end=1), 0)
+  assert_eq(@moon_rclink.calc_ibus_checksum(one, start=1, end=1), 65535)
+}
+
+///|
+test "P0-4: normalize_range does not overflow on extreme Int32 inputs" {
+  let int_min = -2147483648
+  let int_max = 2147483647
+  assert_eq(@moon_rclink.normalize_range(int_min, 172, 1811), -1.0)
+  assert_eq(@moon_rclink.normalize_range(int_max, 172, 1811), 1.0)
+  assert_true(
+    @moon_rclink.normalize_range(0, int_min, int_max).abs() < 0.000001,
+  )
+  assert_eq(@moon_rclink.raw_to_us_range(int_min, 172, 1811), 1000)
+  assert_eq(@moon_rclink.raw_to_us_range(int_max, 172, 1811), 2000)
+  // Calibrated behavior is unchanged.
+  assert_eq(@moon_rclink.channel_to_us(@moon_rclink.Sbus, 172), 1000)
+  assert_eq(@moon_rclink.channel_to_us(@moon_rclink.Sbus, 1811), 2000)
+  assert_eq(@moon_rclink.normalize_range(5, 10, 10), 0.0)
+}

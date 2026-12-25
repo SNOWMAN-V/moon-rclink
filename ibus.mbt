@@ -17,11 +17,18 @@ pub let ibus_channel_count : Int32 = 14
 ///|
 /// Compute the FlySky iBUS 16-bit complement checksum:
 /// `0xFFFF - sum(data[start..end])` masked to 16 bits.
+///
+/// Returns `-1` (outside the valid `0..65535` result range) when the range is
+/// invalid: `start < 0`, `start > end`, or `end > data.length()`. An empty
+/// range (`start == end`) is valid and yields `0xFFFF`.
 pub fn calc_ibus_checksum(
   data : Bytes,
   start~ : Int32 = 0,
   end~ : Int32 = data.length(),
 ) -> Int32 {
+  if start < 0 || start > end || end > data.length() {
+    return -1
+  }
   let mut sum = 0
   for i = start; i < end; i = i + 1 {
     sum = sum + data[i].to_int()
