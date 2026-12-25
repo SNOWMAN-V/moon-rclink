@@ -143,18 +143,33 @@ fn feed_crsf(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
       break
     }
     let candidate = extract_bytes(self.buffer, pos, frame_len)
+    // Step 1: verify the outer CRC. Until it matches, the frame boundary is
+    // NOT trusted, so a mismatch only advances by one byte to resync.
+    let expected_crc = crc8_dvb_s2(candidate, start=2, end=frame_len - 1)
+    if expected_crc != candidate[frame_len - 1].to_int() {
+      self.crc_errors = self.crc_errors + 1
+      pos = pos + 1
+      self.discarded_bytes = self.discarded_bytes + 1
+      continue
+    }
+    // Step 2: the boundary is now verified by a complete, CRC-correct packet.
+    // Never search inside its payload again: that could surface phantom frames
+    // smuggled inside an unsupported (or malformed) outer packet.
     match decode_crsf(candidate) {
       Ok(frame) => {
         frames.push(frame)
         self.valid_frames = self.valid_frames + 1
-        pos = pos + frame_len
       }
-      Err(err) => {
-        record_decode_error(self, err)
-        pos = pos + 1
-        self.discarded_bytes = self.discarded_bytes + 1
+      Err(UnsupportedFrameType(..)) =>
+        // Legitimate CRSF traffic this library does not model: skip silently.
+        self.discarded_bytes = self.discarded_bytes + frame_len
+      Err(_) => {
+        // Known type with a malformed payload (e.g. too short).
+        self.framing_errors = self.framing_errors + 1
+        self.discarded_bytes = self.discarded_bytes + frame_len
       }
     }
+    pos = pos + frame_len
   }
   pos
 }

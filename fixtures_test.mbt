@@ -50,6 +50,15 @@ fn cat(parts : Array[Bytes]) -> Bytes {
 }
 
 ///|
+fn with_byte(data : Bytes, idx : Int32, value : Int32) -> Bytes {
+  let out : Array[Byte] = []
+  for i = 0; i < data.length(); i = i + 1 {
+    out.push(if i == idx { value.to_byte() } else { data[i] })
+  }
+  Bytes::from_array(out)
+}
+
+///|
 fn vec_b() -> Bytes {
   hex(
     "0F AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 0A 00",
@@ -156,4 +165,38 @@ test "fixture: SBUS sync is best-effort because SBUS has no checksum" {
   assert_eq(frames.length(), 1)
   assert_eq(frames[0].channels[0], 15)
   assert_eq(parser.stats().discarded_bytes, 1)
+}
+
+///|
+fn vec_u() -> Bytes {
+  hex(
+    "C8 1C 7F C8 18 16 AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 85 99",
+  )
+}
+
+///|
+test "P0-1: CRC-valid unsupported CRSF frame is skipped whole, no phantom frame" {
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  let out_u = parser.feed(vec_u())
+  assert_eq(out_u.length(), 0)
+  let st = parser.stats()
+  assert_eq(st.discarded_bytes, 30)
+  assert_eq(st.framing_errors, 0)
+  assert_eq(st.crc_errors, 0)
+  assert_eq(parser.pending_bytes(), 0)
+  let out_r = parser.feed(vec_r())
+  assert_eq(out_r.length(), 1)
+  assert_eq(out_r[0].channels, expected_br_channels())
+}
+
+///|
+test "P0-1: bad CRC still resyncs byte-by-byte and recovers following R" {
+  let r = vec_r()
+  let bad = with_byte(r, 10, r[10].to_int() ^ 0x01)
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  let frames = parser.feed(cat([bad, r]))
+  assert_eq(frames.length(), 1)
+  assert_eq(frames[0].channels, expected_br_channels())
+  assert_eq(parser.stats().crc_errors, 1)
+  assert_eq(parser.stats().discarded_bytes, 26)
 }
