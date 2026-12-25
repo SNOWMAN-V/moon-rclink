@@ -1,0 +1,159 @@
+// Static regression vectors from docs/reviews/2026-12-25-protocol-review.md.
+// These byte strings are written out by hand (not produced by the encoder under
+// test), so they pin the wire format independently of the implementation.
+
+///|
+fn hex_nibble(c : Char) -> Int32 {
+  let v = c.to_int()
+  if v >= '0'.to_int() && v <= '9'.to_int() {
+    v - '0'.to_int()
+  } else if v >= 'A'.to_int() && v <= 'F'.to_int() {
+    v - 'A'.to_int() + 10
+  } else if v >= 'a'.to_int() && v <= 'f'.to_int() {
+    v - 'a'.to_int() + 10
+  } else {
+    -1
+  }
+}
+
+///|
+/// Parse a whitespace-separated hex string such as `"C8 18 16"` into `Bytes`.
+fn hex(s : String) -> Bytes {
+  let out : Array[Byte] = []
+  let mut acc = 0
+  let mut digits = 0
+  for c in s {
+    let n = hex_nibble(c)
+    if n < 0 {
+      continue
+    }
+    acc = acc * 16 + n
+    digits = digits + 1
+    if digits == 2 {
+      out.push(acc.to_byte())
+      acc = 0
+      digits = 0
+    }
+  }
+  Bytes::from_array(out)
+}
+
+///|
+fn cat(parts : Array[Bytes]) -> Bytes {
+  let out : Array[Byte] = []
+  for p in parts {
+    for i = 0; i < p.length(); i = i + 1 {
+      out.push(p[i])
+    }
+  }
+  Bytes::from_array(out)
+}
+
+///|
+fn vec_b() -> Bytes {
+  hex(
+    "0F AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 0A 00",
+  )
+}
+
+///|
+fn vec_r() -> Bytes {
+  hex(
+    "C8 18 16 AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 85",
+  )
+}
+
+///|
+fn vec_s() -> Bytes {
+  hex("C8 0C 14 44 48 63 80 01 02 07 4A 2B 7F 22")
+}
+
+///|
+fn vec_i() -> Bytes {
+  hex(
+    "20 40 DB 05 DC 05 54 05 DC 05 E8 03 D0 07 D2 05 E8 03 DC 05 DC 05 DC 05 DC 05 DC 05 DC 05 DA F3",
+  )
+}
+
+///|
+fn expected_br_channels() -> Array[Int32] {
+  [
+    172, 992, 1811, 1024, 0, 2047, 500, 1500, 123, 456, 789, 1011, 1213, 1415, 1617,
+    1819,
+  ]
+}
+
+///|
+fn expected_s_stats() -> @moon_rclink.LinkStats {
+  {
+    uplink_rssi_ant1: 68,
+    uplink_rssi_ant2: 72,
+    uplink_link_quality: 99,
+    uplink_snr: -128,
+    active_antenna: 1,
+    rf_mode: 2,
+    uplink_tx_power: 7,
+    downlink_rssi: 74,
+    downlink_link_quality: 43,
+    downlink_snr: 127,
+  }
+}
+
+///|
+test "fixture B: SBUS static vector decodes and re-encodes byte-exact" {
+  let frame = @moon_rclink.decode_sbus(vec_b()).unwrap()
+  assert_eq(frame.channels, expected_br_channels())
+  assert_false(frame.ch17)
+  assert_true(frame.ch18)
+  assert_false(frame.frame_lost)
+  assert_true(frame.failsafe)
+  assert_eq(@moon_rclink.encode_sbus(frame), Ok(vec_b()))
+}
+
+///|
+test "fixture R: CRSF 0x16 static vector decodes and re-encodes byte-exact" {
+  let frame = @moon_rclink.decode_crsf(vec_r()).unwrap()
+  assert_eq(frame.channels, expected_br_channels())
+  assert_eq(frame.link_stats, None)
+  assert_eq(@moon_rclink.encode_crsf(frame), Ok(vec_r()))
+}
+
+///|
+test "fixture S: CRSF 0x14 static vector decodes all ten fields" {
+  let stats = @moon_rclink.decode_crsf_link_stats(vec_s()).unwrap()
+  assert_eq(stats, expected_s_stats())
+  assert_eq(stats.tx_power_mw(), 250)
+  assert_eq(@moon_rclink.encode_crsf_link_stats(stats), Ok(vec_s()))
+}
+
+///|
+test "fixture I: public IBusBM sample decodes with checksum 0xF3DA" {
+  let frame = @moon_rclink.decode_ibus(vec_i()).unwrap()
+  assert_eq(frame.channels, [
+    1499, 1500, 1364, 1500, 1000, 2000, 1490, 1000, 1500, 1500, 1500, 1500, 1500,
+    1500,
+  ])
+  assert_eq(@moon_rclink.calc_ibus_checksum(vec_i(), start=0, end=30), 0xF3DA)
+  assert_eq(@moon_rclink.encode_ibus(frame), Ok(vec_i()))
+}
+
+///|
+test "fixture: CRC8 DVB-S2 check value over R type+payload equals R crc byte" {
+  let r = vec_r()
+  assert_eq(@moon_rclink.crc8_dvb_s2(r, start=2, end=25), 0x85)
+  let s = vec_s()
+  assert_eq(@moon_rclink.crc8_dvb_s2(s, start=2, end=13), 0x22)
+}
+
+///|
+test "fixture: SBUS sync is best-effort because SBUS has no checksum" {
+  // An all-zero classic SBUS frame preceded by one extra 0x0F byte. Both
+  // alignments satisfy the header/footer rules; the parser takes the first one
+  // and decodes CH1 = 15. This test pins the documented limitation.
+  let zero_frame = @moon_rclink.encode_sbus_channels(Array::make(16, 0)).unwrap()
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Sbus)
+  let frames = parser.feed(cat([hex("0F"), zero_frame]))
+  assert_eq(frames.length(), 1)
+  assert_eq(frames[0].channels[0], 15)
+  assert_eq(parser.stats().discarded_bytes, 1)
+}
