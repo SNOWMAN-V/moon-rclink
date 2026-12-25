@@ -1,6 +1,5 @@
 # moon-rclink
 
-[![CI](https://github.com/SNOWMAN-V/moon-rclink/actions/workflows/ci.yml/badge.svg)](https://github.com/SNOWMAN-V/moon-rclink/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Zero Third-Party Dependencies](https://img.shields.io/badge/dependencies-0%20third--party-brightgreen.svg)
 
