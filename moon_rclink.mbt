@@ -19,11 +19,38 @@ pub fn decode(
 
 ///|
 /// Encode a unified `RcFrame` into wire bytes according to `frame.protocol`.
+/// Existing precedence rules are preserved (`encode_crsf` prefers `channels`
+/// when both `channels` and `link_stats` are populated). Use `encode_strict`
+/// to reject conflicting or unencodable fields.
 pub fn encode(frame : RcFrame) -> Result[Bytes, DecodeError] {
   match frame.protocol {
     Sbus => encode_sbus(frame)
     Crsf => encode_crsf(frame)
     Ibus => encode_ibus(frame)
+  }
+}
+
+///|
+/// Strictly encode a unified `RcFrame`, rejecting fields that the target
+/// protocol cannot carry (e.g. `link_stats` on SBUS/iBUS, SBUS flags on
+/// CRSF/iBUS, or CRSF frames with both or neither of `channels`/`link_stats`).
+pub fn encode_strict(frame : RcFrame) -> Result[Bytes, DecodeError] {
+  match frame.protocol {
+    Sbus =>
+      if frame.link_stats is Some(_) {
+        Err(InvalidValue(field="sbus.link_stats", value=1))
+      } else {
+        encode_sbus(frame)
+      }
+    Crsf => encode_crsf_strict(frame)
+    Ibus =>
+      if frame.link_stats is Some(_) {
+        Err(InvalidValue(field="ibus.link_stats", value=1))
+      } else if frame.ch17 || frame.ch18 || frame.frame_lost || frame.failsafe {
+        Err(InvalidValue(field="ibus.flags", value=1))
+      } else {
+        encode_ibus(frame)
+      }
   }
 }
 

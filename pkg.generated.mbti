@@ -62,6 +62,8 @@ pub fn encode_crsf_channels(Array[Int32], addr? : Int32) -> Result[Bytes, Decode
 
 pub fn encode_crsf_link_stats(LinkStats, addr? : Int32) -> Result[Bytes, DecodeError]
 
+pub fn encode_crsf_strict(RcFrame, addr? : Int32) -> Result[Bytes, DecodeError]
+
 pub fn encode_ibus(RcFrame) -> Result[Bytes, DecodeError]
 
 pub fn encode_ibus_channels(Array[Int32]) -> Result[Bytes, DecodeError]
@@ -69,6 +71,8 @@ pub fn encode_ibus_channels(Array[Int32]) -> Result[Bytes, DecodeError]
 pub fn encode_sbus(RcFrame) -> Result[Bytes, DecodeError]
 
 pub fn encode_sbus_channels(Array[Int32], ch17? : Bool, ch18? : Bool, frame_lost? : Bool, failsafe? : Bool) -> Result[Bytes, DecodeError]
+
+pub fn encode_strict(RcFrame) -> Result[Bytes, DecodeError]
 
 pub fn hex_byte(Int32) -> String
 

@@ -227,6 +227,11 @@ pub fn encode_crsf_link_stats(
 /// Encode a unified `RcFrame` as a CRSF frame:
 /// emits `0x14` Link Statistics when `link_stats` is `Some(_)` and `channels`
 /// is empty, otherwise emits `0x16` RC Channels Packed.
+///
+/// NOTE: For backward compatibility, if both `channels` and `link_stats` are
+/// set, `channels` wins and `link_stats` (as well as any SBUS-only flags) are
+/// silently omitted. Use `encode_crsf_strict` to reject conflicting or
+/// unencodable fields instead.
 pub fn encode_crsf(
   frame : RcFrame,
   addr~ : Int32 = crsf_address_fc,
@@ -234,6 +239,27 @@ pub fn encode_crsf(
   match (frame.link_stats, frame.channels.length()) {
     (Some(stats), 0) => encode_crsf_link_stats(stats, addr~)
     _ => encode_crsf_channels(frame.channels, addr~)
+  }
+}
+
+///|
+/// Strictly encode a unified `RcFrame` as a CRSF frame, refusing to silently
+/// drop unencodable or conflicting fields:
+/// - Rejects SBUS-only flags (`ch17`, `ch18`, `frame_lost`, `failsafe`).
+/// - Rejects frames carrying both `channels` and `link_stats`.
+/// - Rejects frames carrying neither `channels` nor `link_stats`.
+pub fn encode_crsf_strict(
+  frame : RcFrame,
+  addr~ : Int32 = crsf_address_fc,
+) -> Result[Bytes, DecodeError] {
+  if frame.ch17 || frame.ch18 || frame.frame_lost || frame.failsafe {
+    return Err(InvalidValue(field="crsf.flags", value=1))
+  }
+  match (frame.link_stats, frame.channels.length()) {
+    (Some(stats), 0) => encode_crsf_link_stats(stats, addr~)
+    (Some(_), n) => Err(InvalidValue(field="crsf.conflicting_fields", value=n))
+    (None, 0) => Err(InvalidLength(expected=16, actual=0))
+    (None, _) => encode_crsf_channels(frame.channels, addr~)
   }
 }
 
