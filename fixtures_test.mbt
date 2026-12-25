@@ -422,3 +422,150 @@ test "P0-4: normalize_range does not overflow on extreme Int32 inputs" {
   assert_eq(@moon_rclink.channel_to_us(@moon_rclink.Sbus, 1811), 2000)
   assert_eq(@moon_rclink.normalize_range(5, 10, 10), 0.0)
 }
+
+///|
+test "matrix: single-bit mapping across all 176 channel bits and 16 SBUS flag combos" {
+  // For k in 0..175, setting only payload bit k must activate only channel
+  // k / 11 with value 1 << (k % 11), in both SBUS and CRSF 0x16.
+  for k = 0; k < 176; k = k + 1 {
+    let byte_idx = k / 8
+    let bit_mask = 1 << (k % 8)
+    let expected_ch = k / 11
+    let expected_val = 1 << (k % 11)
+
+    let sbus_buf : Array[Byte] = Array::make(25, (0x00).to_byte())
+    sbus_buf[0] = (0x0F).to_byte()
+    sbus_buf[1 + byte_idx] = bit_mask.to_byte()
+    let sbus_frame = @moon_rclink.decode_sbus(Bytes::from_array(sbus_buf)).unwrap()
+    for ch = 0; ch < 16; ch = ch + 1 {
+      let want = if ch == expected_ch { expected_val } else { 0 }
+      assert_eq(sbus_frame.channels[ch], want)
+    }
+
+    let crsf_buf : Array[Byte] = Array::make(26, (0x00).to_byte())
+    crsf_buf[0] = (0xC8).to_byte()
+    crsf_buf[1] = (24).to_byte()
+    crsf_buf[2] = (0x16).to_byte()
+    crsf_buf[3 + byte_idx] = bit_mask.to_byte()
+    let crc = @moon_rclink.crc8_dvb_s2(
+      Bytes::from_array(crsf_buf),
+      start=2,
+      end=25,
+    )
+    crsf_buf[25] = crc.to_byte()
+    let crsf_frame = @moon_rclink.decode_crsf(Bytes::from_array(crsf_buf)).unwrap()
+    assert_eq(crsf_frame.channels, sbus_frame.channels)
+  }
+
+  // Verify all 16 combinations of the lower 4 SBUS flag bits.
+  let zero_ch : Array[Int32] = Array::make(16, 0)
+  for flags = 0; flags < 16; flags = flags + 1 {
+    let ch17 = (flags & 0x01) != 0
+    let ch18 = (flags & 0x02) != 0
+    let frame_lost = (flags & 0x04) != 0
+    let failsafe = (flags & 0x08) != 0
+    let wire = @moon_rclink.encode_sbus_channels(
+      zero_ch,
+      ch17~,
+      ch18~,
+      frame_lost~,
+      failsafe~,
+    ).unwrap()
+    assert_eq(wire[23].to_int(), flags)
+    let decoded = @moon_rclink.decode_sbus(wire).unwrap()
+    assert_eq(decoded.ch17, ch17)
+    assert_eq(decoded.ch18, ch18)
+    assert_eq(decoded.frame_lost, frame_lost)
+    assert_eq(decoded.failsafe, failsafe)
+    assert_eq(decoded.has_alert(), frame_lost || failsafe)
+  }
+}
+
+///|
+test "matrix: two-chunk splits at every boundary of B, R, S, and I" {
+  let cases : Array[(@moon_rclink.Protocol, Bytes)] = [
+    (@moon_rclink.Sbus, vec_b()),
+    (@moon_rclink.Crsf, vec_r()),
+    (@moon_rclink.Crsf, vec_s()),
+    (@moon_rclink.Ibus, vec_i()),
+  ]
+  let mut split_count = 0
+  for case in cases {
+    let (proto, frame_bytes) = case
+    let expected = @moon_rclink.decode(proto, frame_bytes).unwrap()
+    for split = 0; split <= frame_bytes.length(); split = split + 1 {
+      let parser = @moon_rclink.new_stream_parser(proto)
+      let out1 = parser.feed(cut(frame_bytes, 0, split))
+      let out2 = parser.feed(cut(frame_bytes, split, frame_bytes.length()))
+      let all : Array[@moon_rclink.RcFrame] = []
+      for f in out1 {
+        all.push(f)
+      }
+      for f in out2 {
+        all.push(f)
+      }
+      assert_eq(all.length(), 1)
+      assert_eq(all[0], expected)
+      assert_eq(parser.pending_bytes(), 0)
+      assert_eq(parser.stats().discarded_bytes, 0)
+      split_count = split_count + 1
+    }
+  }
+  // 26 + 27 + 15 + 33 = 101 split points including empty chunks.
+  assert_eq(split_count, 101)
+}
+
+///|
+test "matrix: single-bit flips across R, S, and I are all rejected" {
+  let mut flipped = 0
+  // R: type through CRC (indices 2..25 => 24 bytes => 192 bits).
+  let r = vec_r()
+  for idx = 2; idx < r.length(); idx = idx + 1 {
+    for bit = 0; bit < 8; bit = bit + 1 {
+      let bad = with_byte(r, idx, r[idx].to_int() ^ (1 << bit))
+      assert_true(@moon_rclink.decode_crsf(bad) is Err(_))
+      flipped = flipped + 1
+    }
+  }
+  // S: type through CRC (indices 2..13 => 12 bytes => 96 bits).
+  let s = vec_s()
+  for idx = 2; idx < s.length(); idx = idx + 1 {
+    for bit = 0; bit < 8; bit = bit + 1 {
+      let bad = with_byte(s, idx, s[idx].to_int() ^ (1 << bit))
+      assert_true(@moon_rclink.decode_crsf(bad) is Err(_))
+      flipped = flipped + 1
+    }
+  }
+  // I: entire 32-byte frame (indices 0..31 => 32 bytes => 256 bits).
+  let ib = vec_i()
+  for idx = 0; idx < ib.length(); idx = idx + 1 {
+    for bit = 0; bit < 8; bit = bit + 1 {
+      let bad = with_byte(ib, idx, ib[idx].to_int() ^ (1 << bit))
+      assert_true(@moon_rclink.decode_ibus(bad) is Err(_))
+      flipped = flipped + 1
+    }
+  }
+  // 192 + 96 + 256 = 544 single-bit corruptions.
+  assert_eq(flipped, 544)
+}
+
+///|
+test "matrix: CRSF length sweep 0..255 before R bounds buffer and recovers R" {
+  let r = vec_r()
+  for n = 0; n <= 255; n = n + 1 {
+    let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+    let prefix = Bytes::from_array([
+      (0xC8).to_byte(),
+      n.to_byte(),
+      (0xFF).to_byte(),
+    ])
+    let f1 = parser.feed(cat([prefix, r]))
+    assert_true(parser.pending_bytes() <= 63)
+    let f2 = parser.finish()
+    let total = f1.length() + f2.length()
+    assert_eq(total, 1)
+    let recovered = if f1.length() == 1 { f1[0] } else { f2[0] }
+    assert_eq(recovered.channels, expected_br_channels())
+    assert_eq(parser.pending_bytes(), 0)
+  }
+}
