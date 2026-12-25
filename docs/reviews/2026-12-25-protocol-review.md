@@ -1,5 +1,13 @@
 # moon-rclink 协议交叉检查与修复交接
 
+> **状态更新 · 2026-12-25**
+>
+> [a2abb5d](https://github.com/SNOWMAN-V/moon-rclink/tree/a2abb5d34a8b21bdadb4aaa72f7d0f97242491f6) 已通过本轮软件验收。下列五组 P0 均已修复并复验，仓库的 68 项测试在 wasm、wasm-gc、js 和 native 上全部通过。详见[最终验收结果与 P1 后续建议](2026-12-25-final-acceptance.md)。
+>
+> 以下保留初次审查原文。“仍待在项目中实现”描述的是当时的进度。44 项和 60 项测试分别对应原始基线和隔离候选方案。
+
+---
+
 2026-12-25 · [受检版本 0ef565f](https://github.com/SNOWMAN-V/moon-rclink/tree/0ef565f28a233c178dec1e3777c55c746df6423a) · Windows · `moon 0.1.20261207` · `moonc v1.0.0-rc2`
 
 > **本次提交仅含审查文档。** 受检版本有 44 项测试。下文的 `finish()`、广播地址支持、扩展字段兼容及新增测试仅在隔离副本中验证过，仍待在项目中实现。维护者可直接使用本文的字节向量和验收条件，无需取得该副本。
