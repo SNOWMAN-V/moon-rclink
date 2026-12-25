@@ -116,7 +116,9 @@ pub fn RcFrame::has_alert(self : RcFrame) -> Bool {
 #derive(Debug, Eq)
 pub(all) enum DecodeError {
   InvalidHeader(expected~ : Bytes, actual~ : Bytes)
+  InvalidHeaderSet(expected~ : Bytes, actual~ : Bytes)
   InvalidLength(expected~ : Int32, actual~ : Int32)
+  InvalidLengthRange(min~ : Int32, max~ : Int32, actual~ : Int32)
   InvalidChecksum(expected~ : Int32, actual~ : Int32)
   InvalidFooter(expected~ : Int32, actual~ : Int32)
   Truncated(expected~ : Int32, actual~ : Int32)
@@ -161,8 +163,12 @@ pub fn DecodeError::format(self : DecodeError) -> String {
   match self {
     InvalidHeader(expected~, actual~) =>
       "invalid header: expected [\{format_bytes_hex(expected)}], got [\{format_bytes_hex(actual)}]"
+    InvalidHeaderSet(expected~, actual~) =>
+      "invalid header: expected one of [\{format_bytes_hex(expected)}], got [\{format_bytes_hex(actual)}]"
     InvalidLength(expected~, actual~) =>
       "invalid length: expected \{expected}, got \{actual}"
+    InvalidLengthRange(min~, max~, actual~) =>
+      "invalid length: expected \{min}..\{max}, got \{actual}"
     InvalidChecksum(expected~, actual~) =>
       if expected <= 0xFF && actual <= 0xFF {
         "invalid checksum: expected \{hex_byte(expected)}, got \{hex_byte(actual)}"

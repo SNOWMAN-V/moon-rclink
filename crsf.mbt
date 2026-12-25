@@ -118,6 +118,17 @@ fn validate_i8(field : String, value : Int32) -> Result[Byte, DecodeError] {
 }
 
 ///|
+fn crsf_valid_addresses_bytes() -> Bytes {
+  Bytes::from_array([
+    crsf_address_broadcast.to_byte(),
+    crsf_address_fc.to_byte(),
+    crsf_address_handset.to_byte(),
+    crsf_address_rx.to_byte(),
+    crsf_address_tx.to_byte(),
+  ])
+}
+
+///|
 fn build_crsf_frame(
   addr : Int32,
   frame_type : Int32,
@@ -128,7 +139,9 @@ fn build_crsf_frame(
   }
   let field_len = payload.length() + 2
   if field_len < crsf_min_len || field_len > crsf_max_len {
-    return Err(InvalidLength(expected=crsf_max_len, actual=field_len))
+    return Err(
+      InvalidLengthRange(min=crsf_min_len, max=crsf_max_len, actual=field_len),
+    )
   }
   let body : Array[Byte] = []
   body.push(frame_type.to_byte())
@@ -282,15 +295,17 @@ pub fn decode_crsf(bytes : Bytes) -> Result[RcFrame, DecodeError] {
   let addr = bytes[0].to_int()
   if !is_valid_crsf_address(addr) {
     return Err(
-      InvalidHeader(
-        expected=Bytes::from_array([crsf_address_fc.to_byte()]),
+      InvalidHeaderSet(
+        expected=crsf_valid_addresses_bytes(),
         actual=slice_bytes(bytes, 0, 1),
       ),
     )
   }
   let field_len = bytes[1].to_int()
   if field_len < crsf_min_len || field_len > crsf_max_len {
-    return Err(InvalidLength(expected=crsf_max_len, actual=field_len))
+    return Err(
+      InvalidLengthRange(min=crsf_min_len, max=crsf_max_len, actual=field_len),
+    )
   }
   let expected_total = field_len + 2
   if total < expected_total {

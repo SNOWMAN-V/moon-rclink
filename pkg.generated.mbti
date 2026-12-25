@@ -126,7 +126,9 @@ pub fn version() -> String
 #derive(Eq, @debug.Debug)
 pub(all) enum DecodeError {
   InvalidHeader(expected~ : Bytes, actual~ : Bytes)
+  InvalidHeaderSet(expected~ : Bytes, actual~ : Bytes)
   InvalidLength(expected~ : Int32, actual~ : Int32)
+  InvalidLengthRange(min~ : Int32, max~ : Int32, actual~ : Int32)
   InvalidChecksum(expected~ : Int32, actual~ : Int32)
   InvalidFooter(expected~ : Int32, actual~ : Int32)
   Truncated(expected~ : Int32, actual~ : Int32)

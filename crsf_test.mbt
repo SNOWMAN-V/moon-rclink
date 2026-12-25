@@ -194,7 +194,7 @@ test "crsf rejects invalid sync address and truncated frame" {
     (0x00).to_byte(),
   ])
   match @moon_rclink.decode_crsf(bad_sync) {
-    Err(@moon_rclink.InvalidHeader(..)) => assert_true(true)
+    Err(@moon_rclink.InvalidHeaderSet(..)) => assert_true(true)
     _ => assert_true(false)
   }
   let trunc = Bytes::from_array([
@@ -240,7 +240,8 @@ test "crsf rejects invalid len field and oversized buffer" {
     (0x00).to_byte(),
   ])
   match @moon_rclink.decode_crsf(bad_len) {
-    Err(@moon_rclink.InvalidLength(expected=62, actual=1)) => assert_true(true)
+    Err(@moon_rclink.InvalidLengthRange(min=2, max=62, actual=1)) =>
+      assert_true(true)
     _ => assert_true(false)
   }
   let stats : @moon_rclink.LinkStats = {
