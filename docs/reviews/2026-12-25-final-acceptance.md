@@ -1,5 +1,13 @@
 # moon-rclink 最终验收与后续优化
 
+> **状态更新 · 2026-12-25**
+>
+> [e9441d3](https://github.com/SNOWMAN-V/moon-rclink/tree/e9441d33a87e836a9b0814f082beb6a1ffe90698) 已完成并独立通过本文第 4 节全部四项待处理 P1（[P1-3 `dd4fc80`](https://github.com/SNOWMAN-V/moon-rclink/commit/dd4fc80) 去重 CRSF CRC、[P1-4 `0c25bf3`](https://github.com/SNOWMAN-V/moon-rclink/commit/0c25bf3) 长度区间与地址集合错误、[P1-2 `1ad2f10`](https://github.com/SNOWMAN-V/moon-rclink/commit/1ad2f10) 严格编码入口、[P1-1 + 覆盖率 `1162ea9`](https://github.com/SNOWMAN-V/moon-rclink/commit/1162ea9) / [文档 `e9441d3`](https://github.com/SNOWMAN-V/moon-rclink/commit/e9441d3)），仓库核心库 Wasm 覆盖率由 87.8%（389/443）提升至 99.2%（467/471），73/73 测试在四个目标上全部通过。随后继续推进了实用型协议诊断 CLI、公开真实抓包测试与基准、GitHub Actions CI 及 `encode_crsf_strict()` 跨协议标签检查。
+>
+> 以下保留 `a2abb5d` 验收时的原文记录，文中“待处理”状态仅反映当时快照。
+
+---
+
 2026-12-25 · [验收版本 a2abb5d](https://github.com/SNOWMAN-V/moon-rclink/tree/a2abb5d34a8b21bdadb4aaa72f7d0f97242491f6) · [原始审查报告](2026-12-25-protocol-review.md) · [修复差异](https://github.com/SNOWMAN-V/moon-rclink/compare/961f7387a9eb5f3d1a8a37d51bf4e3c361201624...a2abb5d34a8b21bdadb4aaa72f7d0f97242491f6)
 
 **软件验收通过，建议提交复审。** 原审查的五组 P0 已全部关闭。本轮未发现阻断当前 MVP 的新问题。下文列出的五项 P1 中，四项留待维护者评估，历史报告状态说明已随本文补齐。

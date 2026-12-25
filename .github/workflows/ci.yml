@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js (for js target)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install MoonBit toolchain
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Print toolchain version
+        run: |
+          moon version
+          moonc -v
+
+      - name: Format check
+        run: moon fmt --check
+
+      - name: Refresh interfaces & verify no drift
+        run: |
+          moon info
+          git diff --exit-code -- pkg.generated.mbti cmd/main/pkg.generated.mbti
+
+      - name: Strict static check
+        run: moon check --deny-warn
+
+      - name: Build default target
+        run: moon build
+
+      - name: Run tests across all four targets
+        run: |
+          moon test --target wasm
+          moon test --target wasm-gc
+          moon test --target js
+          moon test --target native
+
+      - name: Smoke-test CLI (demo, decode, error exit, file replay)
+        run: |
+          moon run cmd/main
+          moon run cmd/main -- decode "C8 18 16 E0 6B 1E 83 C0 D7 8A 56 B4 A2 15 AD 68 45 2B 5A D1 8A 56 80 0F 7C A7"
+          if moon run cmd/main -- decode --proto crsf "C8 18 16 E0 6B 1E 83 C0 D7 8A 56 B4 A2 15 AD 68 45 2B 5A D1 8A 56 80 0F 7C 00"; then
+            echo "Expected non-zero exit code for corrupted CRSF CRC"
+            exit 1
+          fi
+          moon run cmd/main -- replay --proto crsf --chunk 7 --file samples/crsf_edgetx_mixed.hex
+          moon run cmd/main -- replay --proto sbus --file samples/sbus_frsky_tfr8sb.hex
+          moon run cmd/main -- replay --proto ibus --file samples/ibus_flysky_capture.hex
+
+      - name: Verify benchmarks build in release mode
+        run: moon bench --build-only --release --target wasm
