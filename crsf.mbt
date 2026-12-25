@@ -1,5 +1,10 @@
 ///|
+/// CRSF broadcast address (`0x00`), accepted on decode per the TBS frame rules.
+pub let crsf_address_broadcast : Int32 = 0x00
+
+///|
 /// Standard CRSF flight-controller destination/sync address.
+/// This is the default address used by all encoders.
 pub let crsf_address_fc : Int32 = 0xC8
 
 ///|
@@ -23,11 +28,15 @@ pub let crsf_frametype_link_stats : Int32 = 0x14
 pub let crsf_frametype_rc_channels : Int32 = 0x16
 
 ///|
-/// Payload length in bytes for `0x16` RC Channels Packed.
+/// Base (minimum) payload length in bytes for `0x16` RC Channels Packed.
+/// Longer payloads are accepted on decode: newer CRSF revisions may append
+/// fields after the known ones, and those extension bytes are CRC-checked but
+/// otherwise ignored.
 pub let crsf_rc_channels_payload_len : Int32 = 22
 
 ///|
-/// Payload length in bytes for `0x14` Link Statistics.
+/// Base (minimum) payload length in bytes for `0x14` Link Statistics.
+/// Longer payloads are accepted on decode (see `crsf_rc_channels_payload_len`).
 pub let crsf_link_stats_payload_len : Int32 = 10
 
 ///|
@@ -39,8 +48,11 @@ pub let crsf_min_len : Int32 = 2
 pub let crsf_max_len : Int32 = 62
 
 ///|
-/// Return `true` if `addr` is a standard CRSF bus sync/address byte.
+/// Return `true` if `addr` is a CRSF sync/address byte supported by this
+/// library: broadcast `0x00`, FC `0xC8`, handset `0xEA`, TX `0xEE`, RX `0xEC`.
+/// Shared by the single-frame decoder and the streaming parser.
 pub fn is_valid_crsf_address(addr : Int32) -> Bool {
+  addr == crsf_address_broadcast ||
   addr == crsf_address_fc ||
   addr == crsf_address_handset ||
   addr == crsf_address_tx ||
@@ -207,6 +219,11 @@ pub fn encode_crsf(
 ///|
 /// Decode a single CRSF frame (`0x16` RC Channels Packed or `0x14` Link
 /// Statistics) with CRC8 DVB-S2 verification.
+///
+/// Rules: `2 <= len <= 62` and `bytes.length() == len + 2` exactly. The CRC
+/// covers the type byte and the whole declared payload, including any
+/// extension bytes. Only after the CRC matches is the payload checked against
+/// the base length of a known type; extension bytes are then ignored.
 pub fn decode_crsf(bytes : Bytes) -> Result[RcFrame, DecodeError] {
   let total = bytes.length()
   if total < 4 {
@@ -240,7 +257,7 @@ pub fn decode_crsf(bytes : Bytes) -> Result[RcFrame, DecodeError] {
   let frame_type = bytes[2].to_int()
   let payload_len = field_len - 2
   if frame_type == crsf_frametype_rc_channels {
-    if payload_len != crsf_rc_channels_payload_len {
+    if payload_len < crsf_rc_channels_payload_len {
       return Err(
         InvalidLength(expected=crsf_rc_channels_payload_len, actual=payload_len),
       )
@@ -248,7 +265,7 @@ pub fn decode_crsf(bytes : Bytes) -> Result[RcFrame, DecodeError] {
     let channels = unpack_16ch_11bit(bytes, 3)
     Ok(RcFrame::new(Crsf, channels))
   } else if frame_type == crsf_frametype_link_stats {
-    if payload_len != crsf_link_stats_payload_len {
+    if payload_len < crsf_link_stats_payload_len {
       return Err(
         InvalidLength(expected=crsf_link_stats_payload_len, actual=payload_len),
       )

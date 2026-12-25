@@ -59,6 +59,16 @@ fn with_byte(data : Bytes, idx : Int32, value : Int32) -> Bytes {
 }
 
 ///|
+fn describe(
+  r : Result[@moon_rclink.RcFrame, @moon_rclink.DecodeError],
+) -> String {
+  match r {
+    Ok(f) => "Ok(\{f.protocol.name()} frame)"
+    Err(e) => "Err(\{e.format()})"
+  }
+}
+
+///|
 fn vec_b() -> Bytes {
   hex(
     "0F AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 0A 00",
@@ -199,4 +209,96 @@ test "P0-1: bad CRC still resyncs byte-by-byte and recovers following R" {
   assert_eq(frames[0].channels, expected_br_channels())
   assert_eq(parser.stats().crc_errors, 1)
   assert_eq(parser.stats().discarded_bytes, 26)
+}
+
+///|
+fn vec_x() -> Bytes {
+  hex(
+    "C8 19 16 AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 77 FB",
+  )
+}
+
+///|
+fn vec_y() -> Bytes {
+  hex("C8 0D 14 44 48 63 80 01 02 07 4A 2B 7F 88 1D")
+}
+
+///|
+fn vec_t() -> Bytes {
+  hex(
+    "C8 17 16 AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 FF",
+  )
+}
+
+///|
+test "P0-3: broadcast address 0x00 is accepted by single-frame and stream" {
+  let s_bcast = with_byte(vec_s(), 0, 0x00)
+  assert_eq(
+    @moon_rclink.decode_crsf_link_stats(s_bcast),
+    Ok(expected_s_stats()),
+  )
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  let frames = parser.feed(s_bcast)
+  assert_eq(frames.length(), 1)
+  assert_eq(frames[0].link_stats, Some(expected_s_stats()))
+}
+
+///|
+test "P0-3: extended payloads X/Y decode to the same known fields as R/S" {
+  let fx = @moon_rclink.decode_crsf(vec_x()).unwrap()
+  let fr = @moon_rclink.decode_crsf(vec_r()).unwrap()
+  assert_eq(fx, fr)
+  let fy = @moon_rclink.decode_crsf(vec_y()).unwrap()
+  let fs = @moon_rclink.decode_crsf(vec_s()).unwrap()
+  assert_eq(fy, fs)
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  let frames = parser.feed(cat([vec_x(), vec_y()]))
+  assert_eq(frames.length(), 2)
+  assert_eq(parser.stats().discarded_bytes, 0)
+}
+
+///|
+test "P0-3: CRC covers extension bytes; flipping X[25] is rejected" {
+  let x = vec_x()
+  let bad = with_byte(x, 25, x[25].to_int() ^ 0x01)
+  match @moon_rclink.decode_crsf(bad) {
+    Err(@moon_rclink.InvalidChecksum(..)) => ()
+    other => fail("expected InvalidChecksum, got \{describe(other)}")
+  }
+}
+
+///|
+test "P0-3: short payload T is rejected even with a valid CRC" {
+  match @moon_rclink.decode_crsf(vec_t()) {
+    Err(@moon_rclink.InvalidLength(expected=22, actual=21)) => ()
+    other => fail("expected InvalidLength(22, 21), got \{describe(other)}")
+  }
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  let frames = parser.feed(cat([vec_t(), vec_r()]))
+  assert_eq(frames.length(), 1)
+  assert_eq(parser.stats().framing_errors, 1)
+  assert_eq(parser.stats().discarded_bytes, 25)
+}
+
+///|
+test "P0-3: a trailing byte not counted by len is rejected by single-frame decode" {
+  match @moon_rclink.decode_crsf(cat([vec_r(), hex("00")])) {
+    Err(@moon_rclink.InvalidLength(expected=26, actual=27)) => ()
+    other => fail("expected InvalidLength(26, 27), got \{describe(other)}")
+  }
+}
+
+///|
+test "P0-3: runs of 0x00 noise (broadcast sync byte) do not swallow R" {
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  let zeros = hex("00 00 00 00 00 00")
+  let frames = parser.feed(cat([zeros, vec_r(), zeros, vec_r()]))
+  assert_eq(frames.length(), 2)
+  // Each 0x00 is a sync candidate followed by an invalid len (0x00 or 0xC8
+  // decoded as len 200), so it is dropped as one framing error.
+  assert_eq(parser.stats().discarded_bytes, 12)
+  // Trailing zeros are only held while they could still start a frame.
+  let tail = parser.feed(zeros)
+  assert_eq(tail.length(), 0)
+  assert_true(parser.pending_bytes() <= 1)
 }
