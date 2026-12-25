@@ -127,6 +127,20 @@ test "cli replay rejects conflicting input sources instead of silently ignoring 
     Err(msg) => assert_true(msg.contains("--bin requires --file"))
     Ok(_) => fail("expected error for --bin with inline hex")
   }
+  match
+    parse_cli_args([
+      "replay", "--proto", "crsf", "--file", "a.hex", "--file", "b.hex",
+    ]) {
+    Err(msg) => assert_true(msg.contains("duplicate --file"))
+    Ok(_) => fail("expected error for duplicate --file")
+  }
+  match
+    parse_cli_args([
+      "replay", "--proto", "crsf", "-f", "a.hex", "--file", "b.hex",
+    ]) {
+    Err(msg) => assert_true(msg.contains("duplicate --file"))
+    Ok(_) => fail("expected error for duplicate -f / --file")
+  }
   // Valid single-source invocations still succeed.
   assert_true(
     parse_cli_args(["replay", "--proto", "crsf", "--file", "a.hex"]) is Ok(_),

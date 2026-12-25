@@ -260,6 +260,9 @@ fn parse_cli_args(args : Array[String]) -> Result[CliCommand, String] {
         if i + 1 >= args.length() {
           return Err("missing path after \{arg}")
         }
+        if file is Some(_) {
+          return Err("duplicate --file option (specify only one input file)")
+        }
         file = Some(args[i + 1])
         i = i + 2
       } else if arg == "--stdin" {
