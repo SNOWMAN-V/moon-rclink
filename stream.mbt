@@ -4,6 +4,10 @@
 /// frames, leading/inter-frame noise bytes, false sync bytes, and corrupted
 /// frames by resynchronizing byte-by-byte without swallowing subsequent valid
 /// frames.
+///
+/// CRSF packets are only trusted as a unit once their outer CRC matches:
+/// CRC-valid packets of unsupported types are skipped whole instead of being
+/// searched for nested frames.
 pub struct StreamParser {
   protocol : Protocol
   mut buffer : Array[Byte]
@@ -76,6 +80,13 @@ fn record_decode_error(self : StreamParser, err : DecodeError) -> Unit {
 }
 
 ///|
+/// Final-mode handling of a sync candidate that cannot be completed.
+fn drop_incomplete_candidate(self : StreamParser) -> Unit {
+  self.framing_errors = self.framing_errors + 1
+  self.discarded_bytes = self.discarded_bytes + 1
+}
+
+///|
 fn compact_buffer(self : StreamParser, offset : Int32) -> Unit {
   if offset <= 0 {
     return
@@ -88,7 +99,11 @@ fn compact_buffer(self : StreamParser, offset : Int32) -> Unit {
 }
 
 ///|
-fn feed_sbus(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
+fn scan_sbus(
+  self : StreamParser,
+  frames : Array[RcFrame],
+  final_ : Bool,
+) -> Int32 {
   let mut pos = 0
   let total = self.buffer.length()
   while pos < total {
@@ -98,6 +113,11 @@ fn feed_sbus(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
       continue
     }
     if total - pos < sbus_frame_len {
+      if final_ {
+        drop_incomplete_candidate(self)
+        pos = pos + 1
+        continue
+      }
       break
     }
     let candidate = extract_bytes(self.buffer, pos, sbus_frame_len)
@@ -118,7 +138,11 @@ fn feed_sbus(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
 }
 
 ///|
-fn feed_crsf(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
+fn scan_crsf(
+  self : StreamParser,
+  frames : Array[RcFrame],
+  final_ : Bool,
+) -> Int32 {
   let mut pos = 0
   let total = self.buffer.length()
   while pos < total {
@@ -129,6 +153,11 @@ fn feed_crsf(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
       continue
     }
     if total - pos < 2 {
+      if final_ {
+        drop_incomplete_candidate(self)
+        pos = pos + 1
+        continue
+      }
       break
     }
     let field_len = self.buffer[pos + 1].to_int()
@@ -140,6 +169,11 @@ fn feed_crsf(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
     }
     let frame_len = field_len + 2
     if total - pos < frame_len {
+      if final_ {
+        drop_incomplete_candidate(self)
+        pos = pos + 1
+        continue
+      }
       break
     }
     let candidate = extract_bytes(self.buffer, pos, frame_len)
@@ -175,7 +209,11 @@ fn feed_crsf(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
 }
 
 ///|
-fn feed_ibus(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
+fn scan_ibus(
+  self : StreamParser,
+  frames : Array[RcFrame],
+  final_ : Bool,
+) -> Int32 {
   let mut pos = 0
   let total = self.buffer.length()
   while pos < total {
@@ -185,6 +223,11 @@ fn feed_ibus(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
       continue
     }
     if total - pos < 2 {
+      if final_ {
+        drop_incomplete_candidate(self)
+        pos = pos + 1
+        continue
+      }
       break
     }
     if self.buffer[pos + 1].to_int() != ibus_header_cmd {
@@ -193,6 +236,11 @@ fn feed_ibus(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
       continue
     }
     if total - pos < ibus_frame_len {
+      if final_ {
+        drop_incomplete_candidate(self)
+        pos = pos + 1
+        continue
+      }
       break
     }
     let candidate = extract_bytes(self.buffer, pos, ibus_frame_len)
@@ -215,16 +263,39 @@ fn feed_ibus(self : StreamParser, frames : Array[RcFrame]) -> Int32 {
 ///|
 /// Feed an arbitrary slice of incoming bytes into the parser and return all
 /// valid `RcFrame`s extracted from the stream so far.
+///
+/// A sync candidate whose frame is not yet complete is kept buffered (at most
+/// 24 / 63 / 31 bytes for SBUS / CRSF / iBUS). Empty chunks and arbitrary
+/// chunk boundaries never force a decision; use `finish` at end of input.
 pub fn StreamParser::feed(self : StreamParser, chunk : Bytes) -> Array[RcFrame] {
   for i = 0; i < chunk.length(); i = i + 1 {
     self.buffer.push(chunk[i])
   }
   self.total_bytes = self.total_bytes + chunk.length()
+  self.scan(false)
+}
+
+///|
+/// Flush the parser at end of input (EOF) or after the caller decides the
+/// link has timed out, and return every frame that can still be recovered.
+///
+/// Any buffered sync candidate that can no longer be completed counts one
+/// framing error; its first byte is dropped and scanning continues, so a
+/// valid frame hidden behind a false long-`len` candidate is still recovered.
+/// The buffer is left empty; cumulative statistics are kept (`total_bytes`
+/// is not incremented again). Calling `finish` on an empty buffer returns an
+/// empty array and changes nothing. `feed` never triggers this implicitly.
+pub fn StreamParser::finish(self : StreamParser) -> Array[RcFrame] {
+  self.scan(true)
+}
+
+///|
+fn StreamParser::scan(self : StreamParser, final_ : Bool) -> Array[RcFrame] {
   let frames : Array[RcFrame] = []
   let consumed = match self.protocol {
-    Sbus => feed_sbus(self, frames)
-    Crsf => feed_crsf(self, frames)
-    Ibus => feed_ibus(self, frames)
+    Sbus => scan_sbus(self, frames, final_)
+    Crsf => scan_crsf(self, frames, final_)
+    Ibus => scan_ibus(self, frames, final_)
   }
   compact_buffer(self, consumed)
   frames

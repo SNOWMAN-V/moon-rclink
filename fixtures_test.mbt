@@ -302,3 +302,93 @@ test "P0-3: runs of 0x00 noise (broadcast sync byte) do not swallow R" {
   assert_eq(tail.length(), 0)
   assert_true(parser.pending_bytes() <= 1)
 }
+
+///|
+fn cut(data : Bytes, start : Int32, end : Int32) -> Bytes {
+  let out : Array[Byte] = []
+  for i = start; i < end; i = i + 1 {
+    out.push(data[i])
+  }
+  Bytes::from_array(out)
+}
+
+///|
+fn vec_l() -> Bytes {
+  hex(
+    "C8 3E 16 AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 C8 18 16 AC 00 DF C4 01 08 80 FF D3 87 BB 7B 40 4E C5 E6 D7 CB C3 46 79 E3 85 00 00 00 00 00 00 00 00 00 00 00 00 E1",
+  )
+}
+
+///|
+test "P0-2: finish recovers R hidden behind a false long-len candidate" {
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  let wire = cat([hex("C8 3E 16"), vec_r()])
+  assert_eq(parser.feed(wire).length(), 0)
+  assert_eq(parser.pending_bytes(), 29)
+  let frames = parser.finish()
+  assert_eq(frames.length(), 1)
+  assert_eq(frames[0].channels[0], 172)
+  let st = parser.stats()
+  assert_eq(st.discarded_bytes, 3)
+  assert_eq(st.total_bytes, 29)
+  assert_eq(st.framing_errors, 1)
+  assert_eq(parser.pending_bytes(), 0)
+}
+
+///|
+test "P0-2: L split 51+13 waits for the outer frame and never surfaces inner R" {
+  let l = vec_l()
+  assert_eq(l.length(), 64)
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Crsf)
+  assert_eq(parser.feed(cut(l, 0, 51)).length(), 0)
+  let second = parser.feed(cut(l, 51, 64))
+  assert_eq(second.length(), 1)
+  assert_eq(second[0].channels, expected_br_channels())
+  assert_eq(parser.stats().discarded_bytes, 0)
+  assert_eq(parser.stats().valid_frames, 1)
+  assert_eq(parser.pending_bytes(), 0)
+  assert_eq(parser.finish().length(), 0)
+}
+
+///|
+test "P0-2: finish on protocol prefixes drops them with exactly one framing error" {
+  // (protocol, prefix, expected framing errors). The R prefix contains a 0x00
+  // byte, itself a broadcast sync candidate with an invalid len (0xDF), so it
+  // legitimately adds a second framing error.
+  let cases : Array[(@moon_rclink.Protocol, Bytes, Int32)] = [
+    (@moon_rclink.Ibus, hex("20 40"), 1),
+    (@moon_rclink.Sbus, hex("0F"), 1),
+    (@moon_rclink.Crsf, hex("C8"), 1),
+    (@moon_rclink.Crsf, cut(vec_r(), 0, 20), 2),
+    (@moon_rclink.Sbus, cut(vec_b(), 0, 24), 1),
+    (@moon_rclink.Ibus, cut(vec_i(), 0, 31), 1),
+  ]
+  for case in cases {
+    let (proto, prefix, expected_framing) = case
+    let parser = @moon_rclink.new_stream_parser(proto)
+    assert_eq(parser.feed(prefix).length(), 0)
+    assert_eq(parser.pending_bytes(), prefix.length())
+    assert_eq(parser.finish().length(), 0)
+    let st = parser.stats()
+    assert_eq(st.discarded_bytes, prefix.length())
+    assert_eq(st.framing_errors, expected_framing)
+    assert_eq(st.total_bytes, prefix.length())
+    assert_eq(parser.pending_bytes(), 0)
+    // Repeated finish on an empty buffer changes nothing.
+    assert_eq(parser.finish().length(), 0)
+    assert_eq(parser.stats(), st)
+  }
+}
+
+///|
+test "P0-2: empty feed never triggers finish and reset still clears stats" {
+  let parser = @moon_rclink.new_stream_parser(@moon_rclink.Sbus)
+  let b = vec_b()
+  assert_eq(parser.feed(cut(b, 0, 10)).length(), 0)
+  assert_eq(parser.feed(b"").length(), 0)
+  assert_eq(parser.pending_bytes(), 10)
+  assert_eq(parser.stats().framing_errors, 0)
+  assert_eq(parser.feed(cut(b, 10, 25)).length(), 1)
+  parser.reset()
+  assert_eq(parser.stats(), @moon_rclink.StreamStats::zero())
+}

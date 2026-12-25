@@ -22,6 +22,8 @@ pub fn crc8(Bytes) -> Int32
 
 pub fn crc8_dvb_s2(Bytes, start? : Int32, end? : Int32) -> Int32
 
+pub let crsf_address_broadcast : Int32
+
 pub let crsf_address_fc : Int32
 
 pub let crsf_address_handset : Int32
@@ -183,6 +185,7 @@ pub struct StreamParser {
   mut total_bytes : Int32
 }
 pub fn StreamParser::feed(Self, Bytes) -> Array[RcFrame]
+pub fn StreamParser::finish(Self) -> Array[RcFrame]
 pub fn StreamParser::new(Protocol) -> Self
 pub fn StreamParser::pending_bytes(Self) -> Int32
 pub fn StreamParser::reset(Self) -> Unit
