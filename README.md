@@ -55,6 +55,8 @@ Designed for drones, FPV controllers, robotics firmware, ground-station telemetr
   - **`0x16` RC Channels Packed** (base payload `22 B`, `len >= 24`, total `26..64 B`): `16 × 11-bit` little-endian packed channels (`0..2047`). Longer payloads are accepted after full-payload CRC verification; extra extension bytes are ignored.
   - **`0x14` Link Statistics** (base payload `10 B`, `len >= 12`, total `14..64 B`): uplink/downlink RSSI, link quality, signed `int8` SNR, active antenna, RF mode, and TX power enum index (`0..8` mapped by `tx_power_mw()` to `0, 10, 25, 100, 500, 1000, 2000, 250, 50 mW`). Longer payloads are accepted after full-payload CRC verification.
   - **Unknown frame types**: rejected with `UnsupportedFrameType` on single-frame decode; in `StreamParser`, a complete packet with a valid outer CRC is skipped whole (`discarded_bytes += frame_len`, no CRC/framing error) so its payload cannot emit phantom frames.
+  - **Damaged or truncated outer frames**: the parser only trusts a CRSF packet boundary once its full length has arrived and its outer CRC passes. If an outer packet is truncated (flushed via `finish()`) or its CRC fails, the parser resyncs byte-by-byte rather than skipping the declared length (which could swallow subsequent real frames). As a documented trade-off, an inner valid frame embedded inside a corrupted/truncated outer payload may still be recovered — e.g. for vector `U` (30 B), complete `U` yields `0` frames / `30` discarded, truncated `U[0..29]` + `finish()` yields `1` frame / `3` discarded, and bad-CRC `U` (last byte `0x99 -> 0x00`) yields `1` frame with `crc_errors = 1`.
+  - **Structured range & address errors**: invalid `len` reports `InvalidLengthRange(min=2, max=62, actual=...)` (`invalid length: expected 2..62, got ...`), and unsupported sync bytes report `InvalidHeaderSet(expected=[0x00 0xC8 0xEA 0xEC 0xEE], actual=...)`. Fixed-length SBUS/iBUS decoders continue to use `InvalidHeader` and `InvalidLength`.
 
 ### 3. FlySky iBUS (`32 bytes`, fixed)
 
@@ -64,9 +66,17 @@ Designed for drones, FPV controllers, robotics firmware, ground-station telemetr
 | `2..29` | 28 B | Channels | `14 × 16-bit` unsigned little-endian (`0..65535`, standard `1000..2000 us`) |
 | `30..31` | 2 B | Checksum | 16-bit little-endian complement: `(0xFFFF - sum(bytes[0..30])) & 0xFFFF` |
 
-### Roundtrip & Scaling Notes
+### Roundtrip, Conflicting Fields & Scaling Notes
 
 - **`RcFrame` roundtrips modeled fields only:** `RcFrame` does not store the CRSF destination/sync address, CRSF extension tail bytes, or the upper 4 reserved bits of the SBUS flags byte. Calling `encode(frame)` on a decoded CRSF frame uses the default address `0xC8`; pass `encode_crsf(frame, addr=...)` to choose an address, or retain the original raw bytes if you need byte-exact replay.
+- **Protocol vs `RcFrame` encodable fields & strict encoding:**
+
+| Protocol | `channels` | `link_stats` | `ch17`/`ch18`/`frame_lost`/`failsafe` | `encode` (compat) | `encode_strict` |
+| --- | --- | --- | --- | --- | --- |
+| SBUS | 16 × 11-bit | not supported | encoded (low 4 bits) | ignores `link_stats` | rejects `link_stats = Some(_)` |
+| CRSF | 16 × 11-bit (`0x16`) | `LinkStats` (`0x14`) | not supported | if `link_stats` is `Some(_)` and `channels` is empty, encodes `0x14`; otherwise encodes `0x16` and ignores `link_stats`/flags | rejects flags, both set, or neither set |
+| iBUS | 14 × 16-bit | not supported | not supported | ignores `link_stats`/flags | rejects `link_stats = Some(_)` or any flag set |
+
 - **Range calibration vs TBS physical conversion:** `channel_to_us` maps the active calibrated range (`172..1811` for SBUS/CRSF, `1000..2000` for iBUS) linearly onto `[1000, 2000] us` with clamping and optional deadband. It is **not** the TBS physical formula `(ticks - 992) * 5 / 8 + 1500` (where `192/992/1792` map to `1000/1500/2000 us`).
 
 ## Project Structure
@@ -105,7 +115,7 @@ moon fmt --check
 moon info
 moon check --deny-warn
 
-# Run all 68 unit & regression tests across all four targets
+# Run all 73 unit & regression tests across all four targets
 moon test --target wasm
 moon test --target wasm-gc
 moon test --target js
