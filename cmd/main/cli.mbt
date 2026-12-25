@@ -306,6 +306,15 @@ fn parse_cli_args(args : Array[String]) -> Result[CliCommand, String] {
     if file is Some(_) && use_stdin {
       return Err("cannot specify both --file and --stdin")
     }
+    if file is Some(_) && hex_tokens.length() > 0 {
+      return Err("cannot specify both --file and inline hex bytes")
+    }
+    if use_stdin && hex_tokens.length() > 0 {
+      return Err("cannot specify both --stdin and inline hex bytes")
+    }
+    if binary && file is None && !use_stdin {
+      return Err("--bin requires --file <path> or --stdin")
+    }
     if file is None && !use_stdin && hex_tokens.length() == 0 {
       return Err("replay requires --file <path>, --stdin, or inline hex bytes")
     }

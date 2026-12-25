@@ -107,3 +107,32 @@ test "cli arg extractor normalizes node js argv and native/wasm argv" {
   assert_eq(extract_user_args(["node.exe", "/path/to/main.js"]), [])
   assert_eq(extract_user_args(["main.exe"]), [])
 }
+
+///|
+test "cli replay rejects conflicting input sources instead of silently ignoring hex" {
+  match
+    parse_cli_args([
+      "replay", "--proto", "crsf", "--file", "samples/crsf_edgetx_mixed.hex", "C8 18 16",
+    ]) {
+    Err(msg) =>
+      assert_true(msg.contains("cannot specify both --file and inline hex"))
+    Ok(_) => fail("expected conflict error for --file + inline hex")
+  }
+  match parse_cli_args(["replay", "--proto", "sbus", "--stdin", "0F 00"]) {
+    Err(msg) =>
+      assert_true(msg.contains("cannot specify both --stdin and inline hex"))
+    Ok(_) => fail("expected conflict error for --stdin + inline hex")
+  }
+  match parse_cli_args(["replay", "--proto", "ibus", "--bin", "20 40"]) {
+    Err(msg) => assert_true(msg.contains("--bin requires --file"))
+    Ok(_) => fail("expected error for --bin with inline hex")
+  }
+  // Valid single-source invocations still succeed.
+  assert_true(
+    parse_cli_args(["replay", "--proto", "crsf", "--file", "a.hex"]) is Ok(_),
+  )
+  assert_true(parse_cli_args(["replay", "--proto", "crsf", "--stdin"]) is Ok(_))
+  assert_true(
+    parse_cli_args(["replay", "--proto", "crsf", "C8 18 16"]) is Ok(_),
+  )
+}
