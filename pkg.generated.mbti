@@ -137,6 +137,7 @@ pub(all) enum DecodeError {
   InvalidFooter(expected~ : Int32, actual~ : Int32)
   Truncated(expected~ : Int32, actual~ : Int32)
   UnsupportedFrameType(frame_type~ : Int32)
+  ProtocolMismatch(expected~ : Protocol, actual~ : Protocol)
   InvalidValue(field~ : String, value~ : Int32)
 }
 pub fn DecodeError::format(Self) -> String

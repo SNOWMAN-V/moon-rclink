@@ -123,6 +123,7 @@ pub(all) enum DecodeError {
   InvalidFooter(expected~ : Int32, actual~ : Int32)
   Truncated(expected~ : Int32, actual~ : Int32)
   UnsupportedFrameType(frame_type~ : Int32)
+  ProtocolMismatch(expected~ : Protocol, actual~ : Protocol)
   InvalidValue(field~ : String, value~ : Int32)
 }
 
@@ -181,6 +182,8 @@ pub fn DecodeError::format(self : DecodeError) -> String {
       "truncated frame: expected \{expected} bytes, got \{actual}"
     UnsupportedFrameType(frame_type~) =>
       "unsupported CRSF frame type: \{hex_byte(frame_type)}"
+    ProtocolMismatch(expected~, actual~) =>
+      "protocol mismatch: expected \{expected.name()}, got \{actual.name()}"
     InvalidValue(field~, value~) => "invalid value for \{field}: \{value}"
   }
 }

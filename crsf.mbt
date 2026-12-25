@@ -228,10 +228,12 @@ pub fn encode_crsf_link_stats(
 /// emits `0x14` Link Statistics when `link_stats` is `Some(_)` and `channels`
 /// is empty, otherwise emits `0x16` RC Channels Packed.
 ///
-/// NOTE: For backward compatibility, if both `channels` and `link_stats` are
-/// set, `channels` wins and `link_stats` (as well as any SBUS-only flags) are
-/// silently omitted. Use `encode_crsf_strict` to reject conflicting or
-/// unencodable fields instead.
+/// NOTE: For backward compatibility and explicit cross-protocol conversion
+/// (for example re-encoding a decoded SBUS frame's 16 channels as CRSF `0x16`),
+/// this function ignores `frame.protocol`, prefers `channels` when both
+/// `channels` and `link_stats` are set, and omits SBUS-only flags. Use
+/// `encode_crsf_strict` to enforce `frame.protocol == Crsf` and reject
+/// conflicting or unencodable fields.
 pub fn encode_crsf(
   frame : RcFrame,
   addr~ : Int32 = crsf_address_fc,
@@ -243,8 +245,10 @@ pub fn encode_crsf(
 }
 
 ///|
-/// Strictly encode a unified `RcFrame` as a CRSF frame, refusing to silently
-/// drop unencodable or conflicting fields:
+/// Strictly encode a unified `RcFrame` as a CRSF frame, refusing cross-protocol
+/// implicit conversion and refusing to silently drop unencodable or conflicting
+/// fields:
+/// - Rejects frames whose `frame.protocol != Crsf` (`ProtocolMismatch`).
 /// - Rejects SBUS-only flags (`ch17`, `ch18`, `frame_lost`, `failsafe`).
 /// - Rejects frames carrying both `channels` and `link_stats`.
 /// - Rejects frames carrying neither `channels` nor `link_stats`.
@@ -252,6 +256,9 @@ pub fn encode_crsf_strict(
   frame : RcFrame,
   addr~ : Int32 = crsf_address_fc,
 ) -> Result[Bytes, DecodeError] {
+  if frame.protocol != Crsf {
+    return Err(ProtocolMismatch(expected=Crsf, actual=frame.protocol))
+  }
   if frame.ch17 || frame.ch18 || frame.frame_lost || frame.failsafe {
     return Err(InvalidValue(field="crsf.flags", value=1))
   }

@@ -830,3 +830,38 @@ test "coverage: CRSF LinkStats rejects out-of-range fields and wrong frame type"
   assert_eq(p.stats().framing_errors, 1)
   assert_eq(p.stats().discarded_bytes, short_ls.length())
 }
+
+///|
+test "P1-4 (next): encode_crsf_strict rejects non-CRSF protocol tags while encode_crsf converts explicitly" {
+  let ch = expected_br_channels()
+  // Even with zero conflicting flags or link_stats, an SBUS-tagged frame is
+  // rejected by encode_crsf_strict with ProtocolMismatch.
+  let sbus_clean = @moon_rclink.RcFrame::new(@moon_rclink.Sbus, ch)
+  match @moon_rclink.encode_crsf_strict(sbus_clean) {
+    Err(e) => {
+      assert_eq(
+        e,
+        @moon_rclink.ProtocolMismatch(
+          expected=@moon_rclink.Crsf,
+          actual=@moon_rclink.Sbus,
+        ),
+      )
+      assert_eq(e.format(), "protocol mismatch: expected CRSF, got SBUS")
+    }
+    Ok(_) => fail("expected ProtocolMismatch for SBUS-tagged frame")
+  }
+  // An iBUS-tagged frame is likewise rejected by encode_crsf_strict.
+  let ibus_tagged = @moon_rclink.RcFrame::new(@moon_rclink.Ibus, ch)
+  assert_eq(
+    @moon_rclink.encode_crsf_strict(ibus_tagged),
+    Err(
+      @moon_rclink.ProtocolMismatch(
+        expected=@moon_rclink.Crsf,
+        actual=@moon_rclink.Ibus,
+      ),
+    ),
+  )
+  // Legacy encode_crsf remains backward-compatible for explicit cross-protocol
+  // channel conversion (SBUS channels -> CRSF 0x16 wire bytes).
+  assert_eq(@moon_rclink.encode_crsf(sbus_clean), Ok(vec_r()))
+}
