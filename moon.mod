@@ -1,4 +1,4 @@
-name = "snowman-v/moon-rclink"
+name = "SNOWMAN-V/moon-rclink"
 
 version = "0.1.0"
 

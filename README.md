@@ -1,5 +1,7 @@
 # moon-rclink
 
+[![CI](https://github.com/SNOWMAN-V/moon-rclink/actions/workflows/ci.yml/badge.svg)](https://github.com/SNOWMAN-V/moon-rclink/actions/workflows/ci.yml)
+[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-SNOWMAN--V%2Fmoon--rclink-orange.svg)](https://mooncakes.io/docs/SNOWMAN-V/moon-rclink)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Zero Third-Party Dependencies](https://img.shields.io/badge/dependencies-0%20third--party-brightgreen.svg)
 
@@ -13,7 +15,7 @@ A **100% pure MoonBit**, **zero external-dependency** RC receiver serial link pr
 
 ## 30-Second Quick Try
 
-Tested with `moon 0.1.20261207` / `moonc v1.0.0-rc2`. Every command below runs directly from the repo root with zero hardware required:
+Tested with `moon 0.1.20261218` / `moonc v1.0.0-rc3`. Every command below runs directly from the repo root with zero hardware required:
 
 ```bash
 # 1) Decode a real EdgeTX CRSF 0x16 RC frame (auto-detects protocol, verifies CRC8=0xA7)
@@ -80,7 +82,7 @@ LinkStats LQ range: 99%..99%
 
 ## 生态查重与差异说明 (Ecosystem Differentiation)
 
-截至 2026-12-25，在 [mooncakes.io 模块元数据](https://mooncakes.io/api/v0/modules)（两次检索分别返回 4,776 / 4,777 个模块名，其中 4,618 / 4,619 条未标记撤回）和 GitHub 公开 MoonBit 项目中，未发现另一款同定位的接收机串行协议库（GitHub 搜索 `iBUS` 时出现的 `f4ah6o/dsh.mbt`、`Kai-GG/luna-native` 语境均为桌面输入法）。检索受索引更新时间、语言分类、关键词及公开范围限制；本项目目前已在 GitHub 公开，尚未发布至 mooncakes.io 注册表。
+截至 2026-12-25，在 [mooncakes.io 模块元数据](https://mooncakes.io/api/v0/modules)（两次检索分别返回 4,776 / 4,777 个模块名，其中 4,618 / 4,619 条未标记撤回）和 GitHub 公开 MoonBit 项目中，未发现另一款同定位的接收机串行协议库（GitHub 搜索 `iBUS` 时出现的 `f4ah6o/dsh.mbt`、`Kai-GG/luna-native` 语境均为桌面输入法）。检索受索引更新时间、语言分类、关键词及公开范围限制；本项目已在 GitHub 公开，并已发布至 [mooncakes.io](https://mooncakes.io/docs/SNOWMAN-V/moon-rclink)（`SNOWMAN-V/moon-rclink`）。
 
 `moon-rclink` 直接处理 SBUS、CRSF、iBUS 原始字节，恢复通道、状态和链路统计。MAVLink 同样能表示遥控通道，但其输入是已封装的 MAVLink 消息；应用可以将本库的输出用于后续消息封装或发布。
 
@@ -192,13 +194,19 @@ Errors:  crc_errors=1, framing_errors=0, discarded=35, pending=0, total=99
 
 ## Runnable Library Example
 
-Create a sub-package under the module (for example `cmd/example/`):
+Install from [mooncakes.io](https://mooncakes.io/docs/SNOWMAN-V/moon-rclink):
+
+```bash
+moon add SNOWMAN-V/moon-rclink
+```
+
+Or create a sub-package under the module (for example `cmd/example/`):
 
 `moon.pkg`:
 
 ```moonbit
 import {
-  "snowman-v/moon-rclink" @rclink,
+  "SNOWMAN-V/moon-rclink" @rclink,
 }
 
 pkgtype(kind: "executable")

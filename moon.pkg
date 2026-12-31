@@ -1,4 +1,4 @@
 import {
-  "snowman-v/moon-rclink" @moon_rclink,
+  "SNOWMAN-V/moon-rclink" @moon_rclink,
   "moonbitlang/core/bench",
 } for "test"
